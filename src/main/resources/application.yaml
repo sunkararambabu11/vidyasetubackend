@@ -1,0 +1,22 @@
+spring:
+
+
+ application:
+    name: vidya-setu-backend
+
+cloudflare:
+  d1:
+    api-url: https://edvanced-d1-api.jjf48hhcm2.workers.dev
+    backend-secret: ${D1_BACKEND_SECRET}
+
+security:
+  jwt:
+    secret: ${JWT_SECRET}
+    expiration-seconds: 3600
+    refresh-expiration-seconds: 2592000
+
+
+
+
+
+ 

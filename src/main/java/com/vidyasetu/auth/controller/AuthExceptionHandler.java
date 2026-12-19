@@ -1,0 +1,76 @@
+package com.vidyasetu.auth.controller;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.validation.FieldError;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.client.RestClientException;
+
+import com.vidyasetu.auth.dto.ApiErrorResponse;
+import com.vidyasetu.auth.service.AuthExceptions.DuplicateEmailException;
+import com.vidyasetu.auth.service.AuthExceptions.InvalidCredentialsException;
+import com.vidyasetu.auth.service.AuthExceptions.InvalidRefreshTokenException;
+import com.vidyasetu.auth.service.AuthExceptions.InvalidRegistrationException;
+import com.vidyasetu.cloudflare.D1ApiException;
+
+@RestControllerAdvice
+public class AuthExceptionHandler {
+	private static final Logger logger = LoggerFactory.getLogger(AuthExceptionHandler.class);
+
+	@ExceptionHandler(MethodArgumentNotValidException.class)
+	@ResponseStatus(HttpStatus.BAD_REQUEST)
+	public ApiErrorResponse handleValidation(MethodArgumentNotValidException exception) {
+		Map<String, String> fields = new LinkedHashMap<>();
+		for (FieldError error : exception.getBindingResult().getFieldErrors()) {
+			fields.putIfAbsent(error.getField(), error.getDefaultMessage());
+		}
+		return new ApiErrorResponse("Request validation failed.", fields);
+	}
+
+	@ExceptionHandler(HttpMessageNotReadableException.class)
+	@ResponseStatus(HttpStatus.BAD_REQUEST)
+	public ApiErrorResponse handleUnreadableBody(HttpMessageNotReadableException exception) {
+		Throwable cause = exception.getMostSpecificCause();
+		logger.warn("Could not deserialize request body; cause type: {}",
+				cause.getClass().getSimpleName());
+		return new ApiErrorResponse("Request body must be valid JSON and role must be STUDENT, TEACHER, or ADMIN.");
+	}
+
+	@ExceptionHandler(InvalidRegistrationException.class)
+	@ResponseStatus(HttpStatus.BAD_REQUEST)
+	public ApiErrorResponse handleInvalidRegistration(InvalidRegistrationException exception) {
+		return new ApiErrorResponse(exception.getMessage());
+	}
+
+	@ExceptionHandler(DuplicateEmailException.class)
+	@ResponseStatus(HttpStatus.CONFLICT)
+	public ApiErrorResponse handleDuplicateEmail(DuplicateEmailException exception) {
+		return new ApiErrorResponse(exception.getMessage());
+	}
+
+	@ExceptionHandler(InvalidCredentialsException.class)
+	@ResponseStatus(HttpStatus.UNAUTHORIZED)
+	public ApiErrorResponse handleInvalidCredentials(InvalidCredentialsException exception) {
+		return new ApiErrorResponse(exception.getMessage());
+	}
+
+	@ExceptionHandler(InvalidRefreshTokenException.class)
+	@ResponseStatus(HttpStatus.UNAUTHORIZED)
+	public ApiErrorResponse handleInvalidRefreshToken(InvalidRefreshTokenException exception) {
+		return new ApiErrorResponse(exception.getMessage());
+	}
+
+	@ExceptionHandler({D1ApiException.class, RestClientException.class})
+	@ResponseStatus(HttpStatus.BAD_GATEWAY)
+	public ApiErrorResponse handleDatabaseFailure() {
+		return new ApiErrorResponse("The account database is currently unavailable.");
+	}
+}

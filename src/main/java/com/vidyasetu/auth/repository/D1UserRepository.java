@@ -1,0 +1,91 @@
+
+package com.vidyasetu.auth.repository;
+
+import java.util.List;
+import java.util.Optional;
+
+import org.springframework.stereotype.Repository;
+
+// import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
+
+import com.vidyasetu.auth.model.UserAccount;
+import com.vidyasetu.auth.model.UserRole;
+import com.vidyasetu.cloudflare.CloudflareD1Client;
+
+@Repository
+public class D1UserRepository implements UserRepository {
+
+    private final CloudflareD1Client d1Client;
+
+    public D1UserRepository(CloudflareD1Client d1Client) {
+        this.d1Client = d1Client;
+    }
+
+    @Override
+    public Optional<UserAccount> findByEmail(String email) {
+        return d1Client.queryRows(
+                "SELECT id, full_name, email, password_hash, role FROM users WHERE email = ? LIMIT 1",
+                List.<Object>of(email)
+        ).stream()
+         .findFirst()
+         .map(this::toUser);
+    }
+
+    @Override
+    public Optional<UserAccount> findById(String id) {
+        return d1Client.queryRows(
+                "SELECT id, full_name, email, password_hash, role FROM users WHERE id = ? LIMIT 1",
+                List.<Object>of(id)
+        ).stream()
+         .findFirst()
+         .map(this::toUser);
+    }
+
+    @Override
+    public boolean insert(UserAccount user) {
+        long changes = d1Client.changes(
+                "INSERT INTO users (id, full_name, email, password_hash, role) "
+                        + "VALUES (?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING",
+                List.<Object>of(
+                        user.id(),
+                        user.fullName(),
+                        user.email(),
+                        user.passwordHash(),
+                        user.role().name()
+                )
+        );
+
+        return changes == 1;
+    }
+
+    @Override
+    public boolean updatePassword(String id, String passwordHash) {
+        return d1Client.changes(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                List.<Object>of(passwordHash, id)
+        ) == 1;
+    }
+
+    private UserAccount toUser(JsonNode row) {
+        return new UserAccount(
+                requiredText(row, "id"),
+                requiredText(row, "full_name"),
+                requiredText(row, "email"),
+                requiredText(row, "password_hash"),
+                UserRole.valueOf(requiredText(row, "role"))
+        );
+    }
+
+    private String requiredText(JsonNode row, String name) {
+        JsonNode value = row.get(name);
+
+        if (value == null || !value.isTextual()) {
+            throw new IllegalStateException(
+                    "Cloudflare D1 user row is missing " + name + "."
+            );
+        }
+
+        return value.asText();
+    }
+}

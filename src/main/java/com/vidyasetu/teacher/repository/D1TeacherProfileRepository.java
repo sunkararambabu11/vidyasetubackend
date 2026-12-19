@@ -1,0 +1,202 @@
+package com.vidyasetu.teacher.repository;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import org.springframework.stereotype.Repository;
+
+import com.vidyasetu.cloudflare.CloudflareD1Client;
+import com.vidyasetu.cloudflare.D1BatchStatement;
+import com.vidyasetu.teacher.dto.TeacherProfileRequest;
+import com.vidyasetu.teacher.dto.TeacherProfileResponse;
+
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+
+@Repository
+public class D1TeacherProfileRepository implements TeacherProfileRepository {
+	private static final String PROFILE_SELECT = """
+			SELECT p.id AS profile_id, p.profile_status, p.version, p.rejection_reason, r.profile_json
+			FROM teacher_profiles p
+			JOIN teacher_profile_revisions r ON r.id = p.current_revision_id
+			WHERE p.user_id = ?
+			LIMIT 1
+			""";
+
+	private static final String INSERT_REVISION = """
+			INSERT INTO teacher_profile_revisions (id, profile_id, revision_number, profile_status, profile_json)
+			SELECT ?, ?, ?, 'DRAFT', ?
+			WHERE EXISTS (
+			    SELECT 1 FROM teacher_profiles
+			    WHERE id = ? AND user_id = ? AND current_revision_id = ? AND version = ?
+			)
+			""";
+
+	private final CloudflareD1Client d1Client;
+	private final ObjectMapper objectMapper;
+
+	public D1TeacherProfileRepository(CloudflareD1Client d1Client, ObjectMapper objectMapper) {
+		this.d1Client = d1Client;
+		this.objectMapper = objectMapper;
+	}
+
+	@Override
+	public Optional<TeacherProfileResponse> findByUserId(String userId) {
+		return d1Client.queryRows(PROFILE_SELECT, List.of(userId)).stream()
+				.findFirst()
+				.map(this::toResponse);
+	}
+
+	@Override
+	public boolean areActiveCategorySubcategories(List<TeacherProfileRequest.TeachingArea> areas) {
+		if (areas == null || areas.isEmpty()) {
+			return false;
+		}
+		StringBuilder sql = new StringBuilder(
+				"SELECT 1 AS selected FROM categories c JOIN subcategories s ON s.category_id = c.id"
+						+ " WHERE c.is_active = 1 AND s.is_active = 1 AND (");
+		List<Object> params = new ArrayList<>();
+		for (int index = 0; index < areas.size(); index++) {
+			if (index > 0) {
+				sql.append(" OR ");
+			}
+			sql.append("(c.id = ? AND s.id = ?)");
+			params.add(areas.get(index).categoryId().trim());
+			params.add(areas.get(index).subcategoryId().trim());
+		}
+		sql.append(')');
+
+		return d1Client.queryRows(sql.toString(), params).size() == areas.size();
+	}
+
+	@Override
+	public boolean create(String userId, TeacherProfileRequest request) {
+		String profileId = UUID.randomUUID().toString();
+		String revisionId = UUID.randomUUID().toString();
+		List<D1BatchStatement> statements = List.of(
+				new D1BatchStatement(
+						"INSERT INTO teacher_profiles (id, user_id, current_revision_id, profile_status, version)"
+								+ " VALUES (?, ?, ?, 'DRAFT', 1) ON CONFLICT(user_id) DO NOTHING",
+						List.of(profileId, userId, revisionId)),
+				new D1BatchStatement(
+						INSERT_REVISION,
+						revisionParameters(profileId, revisionId, 1, request, profileId, userId, revisionId, 1)));
+		List<JsonNode> results = d1Client.batch(statements);
+		return d1Client.batchChanges(results.get(0)) == 1
+				&& d1Client.batchChanges(results.get(1)) == 1;
+	}
+
+	@Override
+	public boolean update(String userId, int expectedVersion, TeacherProfileRequest request) {
+		Optional<JsonNode> profile = d1Client.queryRows(
+				"SELECT id FROM teacher_profiles WHERE user_id = ? LIMIT 1",
+				List.of(userId)).stream().findFirst();
+		if (profile.isEmpty()) {
+			return false;
+		}
+		String profileId = text(profile.get(), "id");
+		String revisionId = UUID.randomUUID().toString();
+		int nextVersion = expectedVersion + 1;
+		List<D1BatchStatement> statements = List.of(
+				new D1BatchStatement(
+						"UPDATE teacher_profiles SET current_revision_id = ?, profile_status = 'DRAFT',"
+								+ " approved_revision_id = NULL, reviewed_by = NULL, reviewed_at = NULL,"
+								+ " rejection_reason = NULL,"
+								+ " version = version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+								+ " WHERE user_id = ? AND version = ?",
+						List.of(revisionId, userId, expectedVersion)),
+				new D1BatchStatement(
+						INSERT_REVISION,
+						revisionParameters(profileId, revisionId, nextVersion, request,
+								profileId, userId, revisionId, nextVersion)));
+		List<JsonNode> results = d1Client.batch(statements);
+		return d1Client.batchChanges(results.get(0)) == 1
+				&& d1Client.batchChanges(results.get(1)) == 1;
+	}
+
+	@Override
+	public boolean submit(String userId, int expectedVersion) {
+		List<D1BatchStatement> statements = List.of(
+				new D1BatchStatement(
+						"UPDATE teacher_profiles SET profile_status = 'PENDING', reviewed_by = NULL,"
+								+ " reviewed_at = NULL, rejection_reason = NULL, version = version + 1,"
+								+ " updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+								+ " WHERE user_id = ? AND version = ? AND profile_status = 'DRAFT'"
+								+ " AND EXISTS (SELECT 1 FROM teacher_profile_revisions r"
+								+ " WHERE r.id = teacher_profiles.current_revision_id AND r.profile_status = 'DRAFT')",
+						List.of(userId, expectedVersion)),
+				new D1BatchStatement(
+						"UPDATE teacher_profile_revisions SET profile_status = 'PENDING',"
+								+ " updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+								+ " WHERE id = (SELECT current_revision_id FROM teacher_profiles"
+								+ " WHERE user_id = ? AND version = ? AND profile_status = 'PENDING')"
+								+ " AND profile_status = 'DRAFT'",
+						List.of(userId, expectedVersion + 1)));
+		List<JsonNode> results = d1Client.batch(statements);
+		return d1Client.batchChanges(results.get(0)) == 1
+				&& d1Client.batchChanges(results.get(1)) == 1;
+	}
+
+	private List<Object> revisionParameters(
+			String profileId,
+			String revisionId,
+			int revisionNumber,
+			TeacherProfileRequest request,
+			String guardedProfileId,
+			String userId,
+			String guardedRevisionId,
+			int guardedVersion) {
+		List<Object> params = new ArrayList<>(Arrays.asList(
+				revisionId,
+				profileId,
+				revisionNumber,
+				writeJson(request),
+				guardedProfileId,
+				userId,
+				guardedRevisionId,
+				guardedVersion));
+		return params;
+	}
+
+	private TeacherProfileResponse toResponse(JsonNode row) {
+		TeacherProfileRequest request;
+		try {
+			request = objectMapper.readValue(text(row, "profile_json"), TeacherProfileRequest.class);
+		} catch (RuntimeException exception) {
+			throw new IllegalStateException("Could not read the stored teacher profile.", exception);
+		}
+		return new TeacherProfileResponse(
+				text(row, "profile_id"),
+				text(row, "profile_status"),
+				row.path("version").asInt(),
+				nullableText(row, "rejection_reason"),
+				request.personalDetails(),
+				request.educationDetails(),
+				request.teachingExpertise(),
+				request.availability());
+	}
+
+	private String writeJson(TeacherProfileRequest request) {
+		try {
+			return objectMapper.writeValueAsString(request);
+		} catch (RuntimeException exception) {
+			throw new IllegalStateException("Could not encode the teacher profile.", exception);
+		}
+	}
+
+	private String text(JsonNode row, String name) {
+		String value = nullableText(row, name);
+		if (value == null) {
+			throw new IllegalStateException("Cloudflare D1 teacher profile is missing " + name + ".");
+		}
+		return value;
+	}
+
+	private String nullableText(JsonNode row, String name) {
+		JsonNode value = row.get(name);
+		return value == null || value.isNull() ? null : value.asString();
+	}
+}

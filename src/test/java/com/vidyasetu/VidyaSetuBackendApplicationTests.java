@@ -1,0 +1,88 @@
+package com.vidyasetu;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+
+import com.vidyasetu.auth.model.UserAccount;
+import com.vidyasetu.auth.model.UserRole;
+import com.vidyasetu.auth.service.JwtService;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+class VidyaSetuBackendApplicationTests {
+	@Value("${local.server.port}")
+	private int port;
+	@Autowired
+	private JwtService jwtService;
+
+	@Test
+	void contextLoads() {
+	}
+
+	@Test
+	void rootIsPublicAndReportsServiceStatus() throws Exception {
+		HttpResponse<String> response = get("/");
+
+		assertEquals(200, response.statusCode());
+		assertTrue(response.body().contains("\"service\":\"vidya-setu-backend\""));
+		assertTrue(response.body().contains("\"status\":\"UP\""));
+	}
+
+	@Test
+	void otherRoutesStillRequireAuthentication() throws Exception {
+		assertEquals(401, get("/api/v1/private").statusCode());
+		assertEquals(401, get("/api/v1/catalog/categories").statusCode());
+		assertEquals(401, get("/api/v1/admin/catalog/categories").statusCode());
+		assertEquals(401, get("/api/v1/student/profile").statusCode());
+		assertEquals(401, get("/api/v1/profiles/me").statusCode());
+	}
+
+	@Test
+	void nonAdminTokenCannotAccessAdminCatalog() throws Exception {
+		String token = jwtService.issueToken(new UserAccount(
+				"student-id", "Student", "student@example.com", "unused", UserRole.STUDENT));
+		assertEquals("STUDENT", jwtService.parseToken(token).get("role", String.class));
+		HttpRequest request = HttpRequest.newBuilder()
+				.uri(URI.create("http://localhost:" + port + "/api/v1/admin/catalog/categories"))
+				.header("Authorization", "Bearer " + token)
+				.GET()
+				.build();
+
+		HttpResponse<String> response = HttpClient.newHttpClient()
+				.send(request, HttpResponse.BodyHandlers.ofString());
+		assertEquals(403, response.statusCode(), response.body());
+	}
+
+	@Test
+	void nonStudentTokenCannotAccessStudentProfile() throws Exception {
+		String token = jwtService.issueToken(new UserAccount(
+				"teacher-id", "Teacher", "teacher@example.com", "unused", UserRole.TEACHER));
+		HttpRequest request = HttpRequest.newBuilder()
+				.uri(URI.create("http://localhost:" + port + "/api/v1/student/profile"))
+				.header("Authorization", "Bearer " + token)
+				.GET()
+				.build();
+
+		HttpResponse<String> response = HttpClient.newHttpClient()
+				.send(request, HttpResponse.BodyHandlers.ofString());
+		assertEquals(403, response.statusCode(), response.body());
+	}
+
+	private HttpResponse<String> get(String path) throws Exception {
+		HttpRequest request = HttpRequest.newBuilder()
+				.uri(URI.create("http://localhost:" + port + path))
+				.GET()
+				.build();
+		return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+	}
+
+}
