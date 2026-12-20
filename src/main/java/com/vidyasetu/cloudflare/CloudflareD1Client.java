@@ -1,19 +1,22 @@
-
 package com.vidyasetu.cloudflare;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.JsonNode;
-// import com.fasterxml.jackson.databind.JsonNode;
 
 @Component
 public class CloudflareD1Client {
+
+    private static final Logger log = LoggerFactory.getLogger(CloudflareD1Client.class);
 
     private final RestClient restClient;
 
@@ -29,18 +32,28 @@ public class CloudflareD1Client {
     }
 
     public JsonNode query(String sql, List<Object> params) {
-        JsonNode response = restClient.post()
-                .uri("/query")
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of(
-                        "sql", sql,
-                        "params", params
-                ))
-                .retrieve()
-                .body(JsonNode.class);
+        JsonNode response;
+        try {
+            response = restClient.post()
+                    .uri("/query")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of(
+                            "sql", sql,
+                            "params", params
+                    ))
+                    .retrieve()
+                    .body(JsonNode.class);
+        } catch (RestClientResponseException ex) {
+            log.error("D1 /query failed: {} {}", ex.getStatusCode(), ex.getResponseBodyAsString());
+            throw ex;
+        } catch (Exception ex) {
+            log.error("D1 /query failed: {}", ex.toString());
+            throw ex;
+        }
 
         if (response == null ||
                 !response.path("success").asBoolean(false)) {
+            log.error("D1 /query unsuccessful response: {}", response);
             throw new D1ApiException("D1 Worker request failed");
         }
 
@@ -59,14 +72,24 @@ public class CloudflareD1Client {
                         "sql", statement.sql(),
                         "params", statement.params()))
                 .toList();
-        JsonNode response = restClient.post()
-                .uri("/batch")
-                .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("statements", requestStatements))
-                .retrieve()
-                .body(JsonNode.class);
+        JsonNode response;
+        try {
+            response = restClient.post()
+                    .uri("/batch")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(Map.of("statements", requestStatements))
+                    .retrieve()
+                    .body(JsonNode.class);
+        } catch (RestClientResponseException ex) {
+            log.error("D1 /batch failed: {} {}", ex.getStatusCode(), ex.getResponseBodyAsString());
+            throw ex;
+        } catch (Exception ex) {
+            log.error("D1 /batch failed: {}", ex.toString());
+            throw ex;
+        }
 
         if (response == null || !response.path("success").asBoolean(false)) {
+            log.error("D1 /batch unsuccessful response: {}", response);
             throw new D1ApiException("D1 batch request failed");
         }
 
