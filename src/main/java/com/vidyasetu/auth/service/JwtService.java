@@ -34,7 +34,6 @@ public class JwtService {
 		Instant issuedAt = Instant.now();
 		return Jwts.builder()
 				.subject(user.id())
-				.claim("email", user.email())
 				.claim("role", user.role().name())
 				.issuedAt(Date.from(issuedAt))
 				.expiration(Date.from(issuedAt.plusSeconds(expirationSeconds)))

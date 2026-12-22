@@ -2,6 +2,9 @@
 package com.vidyasetu.auth.service;
 
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -16,6 +19,7 @@ import com.vidyasetu.auth.dto.RegisterRequest;
 import com.vidyasetu.auth.dto.UserResponse;
 import com.vidyasetu.auth.model.UserAccount;
 import com.vidyasetu.auth.model.UserRole;
+import com.vidyasetu.auth.repository.RefreshTokenRevocationRepository;
 import com.vidyasetu.auth.repository.UserRepository;
 import com.vidyasetu.auth.service.AuthExceptions.DuplicateEmailException;
 import com.vidyasetu.auth.service.AuthExceptions.InvalidCredentialsException;
@@ -28,15 +32,18 @@ public class AuthService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final RefreshTokenRevocationRepository refreshTokenRevocationRepository;
 
     public AuthService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
-            JwtService jwtService) {
+            JwtService jwtService,
+            RefreshTokenRevocationRepository refreshTokenRevocationRepository) {
 
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
+        this.refreshTokenRevocationRepository = refreshTokenRevocationRepository;
     }
 
     // Public registration: STUDENT and TEACHER only
@@ -136,11 +143,12 @@ public class AuthService {
         UserAccount account;
 
         try {
-            String userId = jwtService
-                    .parseRefreshToken(request.refreshToken())
-                    .getSubject();
+            var claims = jwtService.parseRefreshToken(request.refreshToken());
+            if (refreshTokenRevocationRepository.isRevoked(tokenHash(request.refreshToken()))) {
+                throw new InvalidRefreshTokenException();
+            }
 
-            account = userRepository.findById(userId)
+            account = userRepository.findById(claims.getSubject())
                     .orElseThrow(InvalidRefreshTokenException::new);
 
         } catch (io.jsonwebtoken.JwtException
@@ -155,6 +163,17 @@ public class AuthService {
                 "Bearer",
                 jwtService.expirationSeconds(),
                 UserResponse.from(account));
+    }
+
+    public void logout(RefreshTokenRequest request) {
+        try {
+            var claims = jwtService.parseRefreshToken(request.refreshToken());
+            refreshTokenRevocationRepository.revoke(
+                    tokenHash(request.refreshToken()),
+                    claims.getExpiration().toInstant().getEpochSecond());
+        } catch (io.jsonwebtoken.JwtException | IllegalArgumentException exception) {
+            throw new InvalidRefreshTokenException();
+        }
     }
 
     // Get user profile
@@ -210,5 +229,15 @@ public class AuthService {
 
     private String normalizeEmail(String email) {
         return email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private String tokenHash(String token) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(token.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is not available.", exception);
+        }
     }
 }

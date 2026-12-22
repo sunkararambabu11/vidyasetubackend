@@ -1,7 +1,6 @@
 
 package com.vidyasetu.auth.controller;
 
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.Authentication;
@@ -37,11 +36,9 @@ public class AuthController {
 
     // Common registration API
     @PostMapping("/register")
-    public ResponseEntity<UserResponse> register(
+    public ResponseEntity<Void> register(
             @Valid @RequestBody RegisterRequest request,
             Authentication authentication) {
-
-        UserResponse response;
 
         if (request.role() == UserRole.ADMIN) {
 
@@ -56,13 +53,13 @@ public class AuthController {
                         "Only ADMIN users can create ADMIN accounts.");
             }
 
-            response = authService.registerAdmin(request);
+            authService.registerAdmin(request);
 
         } else {
-            response = authService.register(request);
+            authService.register(request);
         }
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+        return ResponseEntity.ok().build();
     }
 
     // Common login for STUDENT, TEACHER and ADMIN
@@ -77,6 +74,13 @@ public class AuthController {
     public LoginResponse refresh(
             @Valid @RequestBody RefreshTokenRequest request) {
         return authService.refresh(request);
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(
+            @Valid @RequestBody RefreshTokenRequest request) {
+        authService.logout(request);
+        return ResponseEntity.noContent().build();
     }
 
     // Get logged-in user's profile
