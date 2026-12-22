@@ -68,7 +68,7 @@ public class SecurityConfiguration {
 
 	@Bean
 	CorsConfigurationSource corsConfigurationSource(
-			@Value("${app.cors.allowed-origins:http://localhost:4200,http://127.0.0.1:4200,https://vidyasetufrontend.jjf48hhcm2.workers.dev}")
+			@Value("${app.cors.allowed-origins:http://localhost:4200,http://127.0.0.1:4200,https://vidyasetufrontend.jjf48hhcm2.workers.dev,https://api.edvancedacademics.com}")
 			List<String> allowedOrigins) {
 		CorsConfiguration configuration = new CorsConfiguration();
 		configuration.setAllowedOrigins(allowedOrigins);
