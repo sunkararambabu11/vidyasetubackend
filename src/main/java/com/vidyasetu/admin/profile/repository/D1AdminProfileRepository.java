@@ -28,14 +28,19 @@ public class D1AdminProfileRepository implements AdminProfileRepository {
 			AdminProfileStatus status,
 			int limit,
 			int offset) {
-		String sql = "SELECT id AS profile_id, user_id, profile_status, version, updated_at FROM "
-				+ type.profileTable()
-				+ " WHERE profile_status = ? ORDER BY updated_at DESC LIMIT ? OFFSET ?";
+		String fullNameExpression = type == AdminProfileType.STUDENT
+				? "r.full_name"
+				: "json_extract(r.profile_json, '$.personalDetails.fullName')";
+		String sql = "SELECT p.id AS profile_id, p.user_id, p.profile_status, p.version, p.updated_at, "
+				+ fullNameExpression + " AS full_name FROM " + type.profileTable() + " p"
+				+ " JOIN " + type.revisionTable() + " r ON r.id = p.current_revision_id"
+				+ " WHERE p.profile_status = ? ORDER BY p.updated_at DESC LIMIT ? OFFSET ?";
 		List<JsonNode> rows = d1Client.queryRows(sql, List.of(status.name(), limit, offset));
 		List<AdminProfileSummary> summaries = new ArrayList<>();
 		for (JsonNode row : rows) {
 			summaries.add(new AdminProfileSummary(
 					text(row, "profile_id"),
+					text(row, "full_name"),
 					text(row, "user_id"),
 					text(row, "profile_status"),
 					row.path("version").asInt(),
