@@ -43,6 +43,20 @@ public class D1UserRepository implements UserRepository {
     }
 
     @Override
+    public Optional<UserAccount> findByProfileId(String profileId) {
+        return d1Client.queryRows(
+                "SELECT id, full_name, email, password_hash, role FROM users"
+                        + " WHERE id IN ("
+                        + "SELECT user_id FROM student_profiles WHERE id = ?"
+                        + " UNION SELECT user_id FROM teacher_profiles WHERE id = ?"
+                        + ") LIMIT 1",
+                List.<Object>of(profileId, profileId)
+        ).stream()
+         .findFirst()
+         .map(this::toUser);
+    }
+
+    @Override
     public boolean insert(UserAccount user) {
         long changes = d1Client.changes(
                 "INSERT INTO users (id, full_name, email, password_hash, role) "

@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.client.RestClientException;
 
 import com.vidyasetu.auth.dto.ApiErrorResponse;
+import com.vidyasetu.auth.service.AuthExceptions.AccountNotFoundException;
 import com.vidyasetu.auth.service.AuthExceptions.DuplicateEmailException;
 import com.vidyasetu.auth.service.AuthExceptions.InvalidCredentialsException;
 import com.vidyasetu.auth.service.AuthExceptions.InvalidRefreshTokenException;
@@ -42,12 +43,18 @@ public class AuthExceptionHandler {
 		Throwable cause = exception.getMostSpecificCause();
 		logger.warn("Could not deserialize request body; cause type: {}",
 				cause.getClass().getSimpleName());
-		return new ApiErrorResponse("Request body must be valid JSON and role must be STUDENT, TEACHER, or ADMIN.");
+		return new ApiErrorResponse("Request body must be valid JSON.");
 	}
 
 	@ExceptionHandler(InvalidRegistrationException.class)
 	@ResponseStatus(HttpStatus.BAD_REQUEST)
 	public ApiErrorResponse handleInvalidRegistration(InvalidRegistrationException exception) {
+		return new ApiErrorResponse(exception.getMessage());
+	}
+
+	@ExceptionHandler(AccountNotFoundException.class)
+	@ResponseStatus(HttpStatus.NOT_FOUND)
+	public ApiErrorResponse handleAccountNotFound(AccountNotFoundException exception) {
 		return new ApiErrorResponse(exception.getMessage());
 	}
 

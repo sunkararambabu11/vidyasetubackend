@@ -11,6 +11,7 @@ import java.util.UUID;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import com.vidyasetu.auth.dto.AdminPasswordChangeRequest;
 import com.vidyasetu.auth.dto.LoginRequest;
 import com.vidyasetu.auth.dto.LoginResponse;
 import com.vidyasetu.auth.dto.PasswordResetRequest;
@@ -21,6 +22,7 @@ import com.vidyasetu.auth.model.UserAccount;
 import com.vidyasetu.auth.model.UserRole;
 import com.vidyasetu.auth.repository.RefreshTokenRevocationRepository;
 import com.vidyasetu.auth.repository.UserRepository;
+import com.vidyasetu.auth.service.AuthExceptions.AccountNotFoundException;
 import com.vidyasetu.auth.service.AuthExceptions.DuplicateEmailException;
 import com.vidyasetu.auth.service.AuthExceptions.InvalidCredentialsException;
 import com.vidyasetu.auth.service.AuthExceptions.InvalidRefreshTokenException;
@@ -111,6 +113,10 @@ public class AuthService {
                     "password and confirmPassword must match.");
         }
 
+        validatePasswordLength(password);
+    }
+
+    private void validatePasswordLength(String password) {
         if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
             throw new InvalidRegistrationException(
                     "password must be at most 72 UTF-8 bytes.");
@@ -227,8 +233,50 @@ public class AuthService {
         }
     }
 
+    public void changePasswordByAdmin(AdminPasswordChangeRequest request) {
+        if (!request.newPassword().equals(request.confirmPassword())) {
+            throw new InvalidRegistrationException(
+                    "newPassword and confirmPassword must match.");
+        }
+        validatePasswordLength(request.newPassword());
+
+        int identifierCount = (hasText(request.email()) ? 1 : 0)
+                + (hasText(request.userId()) ? 1 : 0)
+                + (hasText(request.profileId()) ? 1 : 0);
+        if (identifierCount != 1) {
+            throw new InvalidRegistrationException(
+                    "Provide exactly one of email, userId, or profileId.");
+        }
+
+        UserAccount account;
+        if (hasText(request.email())) {
+            account = userRepository.findByEmail(normalizeEmail(request.email()))
+                    .orElseThrow(AccountNotFoundException::new);
+        } else if (hasText(request.userId())) {
+            account = userRepository.findById(request.userId().trim())
+                    .orElseThrow(AccountNotFoundException::new);
+        } else {
+            account = userRepository.findByProfileId(request.profileId().trim())
+                    .orElseThrow(AccountNotFoundException::new);
+        }
+
+        if (passwordEncoder.matches(request.newPassword(), account.passwordHash())) {
+            throw new InvalidRegistrationException("newPassword must differ from the current password.");
+        }
+
+        if (!userRepository.updatePassword(
+                account.id(),
+                passwordEncoder.encode(request.newPassword()))) {
+            throw new AccountNotFoundException();
+        }
+    }
+
     private String normalizeEmail(String email) {
         return email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private boolean hasText(String value) {
+        return value != null && !value.isBlank();
     }
 
     private String tokenHash(String token) {

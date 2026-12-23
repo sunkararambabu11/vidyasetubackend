@@ -17,6 +17,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import com.vidyasetu.auth.controller.AuthController;
 import com.vidyasetu.auth.controller.AuthExceptionHandler;
+import com.vidyasetu.auth.dto.AdminPasswordChangeRequest;
 import com.vidyasetu.auth.dto.LoginRequest;
 import com.vidyasetu.auth.dto.PasswordResetRequest;
 import com.vidyasetu.auth.dto.RefreshTokenRequest;
@@ -197,8 +198,45 @@ class AuthServiceTests {
 				repository.findByEmail(user.email()).orElseThrow().passwordHash()));
 	}
 
+	@Test
+	void adminCanChangePasswordByEmailUserIdOrProfileIdIncludingAdminAccounts() {
+		repository.insert(new UserAccount(
+				"admin-id",
+				"Admin User",
+				"admin@example.com",
+				passwordEncoder.encode("AdminPass@123"),
+				UserRole.ADMIN));
+		authService.changePasswordByAdmin(new AdminPasswordChangeRequest(
+				"ADMIN@EXAMPLE.COM", null, null, "AdminNew@123", "AdminNew@123"));
+		assertTrue(passwordEncoder.matches(
+				"AdminNew@123", repository.findById("admin-id").orElseThrow().passwordHash()));
+
+		var student = authService.register(new RegisterRequest(
+				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.STUDENT));
+		authService.changePasswordByAdmin(new AdminPasswordChangeRequest(
+				null, student.id(), null, "UserNew@123", "UserNew@123"));
+		assertTrue(passwordEncoder.matches(
+				"UserNew@123", repository.findById(student.id()).orElseThrow().passwordHash()));
+
+		repository.profileOwners.put("teacher-profile-id", student.id());
+		authService.changePasswordByAdmin(new AdminPasswordChangeRequest(
+				null, null, "teacher-profile-id", "ProfileNew@123", "ProfileNew@123"));
+		assertTrue(passwordEncoder.matches(
+				"ProfileNew@123", repository.findById(student.id()).orElseThrow().passwordHash()));
+	}
+
+	@Test
+	void adminPasswordChangeRequiresOneIdentifierAndMatchingConfirmation() {
+		assertThrows(InvalidRegistrationException.class, () -> authService.changePasswordByAdmin(
+				new AdminPasswordChangeRequest(null, null, null, "NewPass@123", "NewPass@123")));
+		assertThrows(InvalidRegistrationException.class, () -> authService.changePasswordByAdmin(
+				new AdminPasswordChangeRequest(
+						"ravi@gmail.com", "student-id", null, "NewPass@123", "different")));
+	}
+
 	private static class InMemoryUserRepository implements UserRepository {
 		private final Map<String, UserAccount> users = new HashMap<>();
+		private final Map<String, String> profileOwners = new HashMap<>();
 
 		@Override
 		public Optional<UserAccount> findByEmail(String email) {
@@ -208,6 +246,11 @@ class AuthServiceTests {
 		@Override
 		public Optional<UserAccount> findById(String id) {
 			return users.values().stream().filter(user -> user.id().equals(id)).findFirst();
+		}
+
+		@Override
+		public Optional<UserAccount> findByProfileId(String profileId) {
+			return Optional.ofNullable(profileOwners.get(profileId)).flatMap(this::findById);
 		}
 
 		@Override

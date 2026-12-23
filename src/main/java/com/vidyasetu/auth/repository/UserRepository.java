@@ -9,6 +9,8 @@ public interface UserRepository {
 
 	Optional<UserAccount> findById(String id);
 
+	Optional<UserAccount> findByProfileId(String profileId);
+
 	boolean insert(UserAccount user);
 
 	boolean updatePassword(String id, String passwordHash);

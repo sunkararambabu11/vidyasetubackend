@@ -16,6 +16,12 @@ public final class AuthExceptions {
 		}
 	}
 
+	public static class AccountNotFoundException extends RuntimeException {
+		public AccountNotFoundException() {
+			super("User account was not found.");
+		}
+	}
+
 	public static class InvalidRefreshTokenException extends RuntimeException {
 		public InvalidRefreshTokenException() {
 			super("Refresh token is invalid or expired.");
