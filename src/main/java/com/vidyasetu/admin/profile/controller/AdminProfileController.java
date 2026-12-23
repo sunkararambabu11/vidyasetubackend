@@ -20,6 +20,7 @@ import com.vidyasetu.admin.profile.dto.AdminProfileSummary;
 import com.vidyasetu.admin.profile.repository.AdminProfileType;
 import com.vidyasetu.admin.profile.service.AdminProfileService;
 import com.vidyasetu.catalog.dto.ApiResponse;
+import com.vidyasetu.student.dto.StudentProfileSubmitRequest;
 import com.vidyasetu.student.dto.StudentProfileResponse;
 import com.vidyasetu.student.dto.StudentProfileUpdateRequest;
 import com.vidyasetu.teacher.dto.TeacherProfileResponse;
@@ -89,6 +90,24 @@ public class AdminProfileController {
 		return ApiResponse.success(
 				"Teacher profile updated by admin and saved as a draft.",
 				adminProfileService.updateTeacher(profileId, request));
+	}
+
+	@PostMapping("/students/{profileId}/submit")
+	public ApiResponse<StudentProfileResponse> submitStudent(
+			@PathVariable String profileId,
+			@Valid @RequestBody StudentProfileSubmitRequest request) {
+		return ApiResponse.success(
+				"Student profile submitted for review by admin.",
+				adminProfileService.submitStudent(profileId, request));
+	}
+
+	@PostMapping("/teachers/{profileId}/submit")
+	public ApiResponse<TeacherProfileResponse> submitTeacher(
+			@PathVariable String profileId,
+			@Valid @RequestBody StudentProfileSubmitRequest request) {
+		return ApiResponse.success(
+				"Teacher profile submitted for review by admin.",
+				adminProfileService.submitTeacher(profileId, request));
 	}
 
 	@PostMapping("/students/{profileId}/review")

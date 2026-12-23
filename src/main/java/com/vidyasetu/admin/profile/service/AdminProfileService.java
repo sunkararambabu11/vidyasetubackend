@@ -10,6 +10,7 @@ import com.vidyasetu.admin.profile.dto.AdminProfileSummary;
 import com.vidyasetu.admin.profile.repository.AdminProfileRepository;
 import com.vidyasetu.admin.profile.repository.AdminProfileType;
 import com.vidyasetu.student.dto.StudentProfileResponse;
+import com.vidyasetu.student.dto.StudentProfileSubmitRequest;
 import com.vidyasetu.student.dto.StudentProfileUpdateRequest;
 import com.vidyasetu.student.service.StudentProfileService;
 import com.vidyasetu.teacher.dto.TeacherProfileResponse;
@@ -57,6 +58,14 @@ public class AdminProfileService {
 
 	public TeacherProfileResponse updateTeacher(String profileId, TeacherProfileUpdateRequest request) {
 		return teacherProfileService.update(findUserId(AdminProfileType.TEACHER, profileId), request);
+	}
+
+	public StudentProfileResponse submitStudent(String profileId, StudentProfileSubmitRequest request) {
+		return studentProfileService.submit(findUserId(AdminProfileType.STUDENT, profileId), request);
+	}
+
+	public TeacherProfileResponse submitTeacher(String profileId, StudentProfileSubmitRequest request) {
+		return teacherProfileService.submit(findUserId(AdminProfileType.TEACHER, profileId), request);
 	}
 
 	public StudentProfileResponse reviewStudent(
