@@ -29,7 +29,11 @@ public class D1CatalogRepository implements CatalogRepository {
 	public List<CatalogCategory> findActiveCategories() {
 		return d1Client.queryRows(
 				"SELECT " + CATEGORY_COLUMNS
-						+ " FROM categories WHERE is_active = 1 ORDER BY name COLLATE NOCASE",
+						+ " FROM categories WHERE is_active = 1 ORDER BY CASE code"
+						+ " WHEN 'SCHOOL' THEN 1"
+						+ " WHEN 'JOB_PREPARATION' THEN 2"
+						+ " WHEN 'SPORTS' THEN 3"
+						+ " ELSE 4 END, name COLLATE NOCASE",
 				List.of()).stream()
 				.map(this::toCategory)
 				.toList();
@@ -41,7 +45,9 @@ public class D1CatalogRepository implements CatalogRepository {
 				"SELECT s." + SUBCATEGORY_COLUMNS.replace(", ", ", s.")
 						+ " FROM subcategories s JOIN categories c ON c.id = s.category_id"
 						+ " WHERE s.category_id = ? AND s.is_active = 1 AND c.is_active = 1"
-						+ " ORDER BY s.name COLLATE NOCASE",
+						+ " ORDER BY CASE WHEN s.code LIKE 'CLASS_%'"
+						+ " THEN CAST(substr(s.code, 7) AS INTEGER) ELSE 999 END,"
+						+ " s.name COLLATE NOCASE",
 				List.of(categoryId)).stream()
 				.map(this::toSubcategory)
 				.toList();
