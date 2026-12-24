@@ -14,9 +14,11 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.vidyasetu.auth.dto.LoginRequest;
 import com.vidyasetu.auth.dto.LoginResponse;
+import com.vidyasetu.auth.dto.ForgotPasswordRequest;
 import com.vidyasetu.auth.dto.PasswordResetRequest;
 import com.vidyasetu.auth.dto.RefreshTokenRequest;
 import com.vidyasetu.auth.dto.RegisterRequest;
+import com.vidyasetu.auth.dto.ResetPasswordWithTokenRequest;
 import com.vidyasetu.auth.dto.UserResponse;
 import com.vidyasetu.auth.model.UserRole;
 import com.vidyasetu.auth.service.AuthService;
@@ -80,6 +82,19 @@ public class AuthController {
     public ResponseEntity<Void> logout(
             @Valid @RequestBody RefreshTokenRequest request) {
         authService.logout(request);
+        return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/forgot-password")
+    public ResponseEntity<Void> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request) {
+        authService.forgotPassword(request);
+        return ResponseEntity.ok().build();
+    }
+
+    @PostMapping("/reset-password-token")
+    public ResponseEntity<Void> resetPasswordWithToken(
+            @Valid @RequestBody ResetPasswordWithTokenRequest request) {
+        authService.resetPasswordWithToken(request);
         return ResponseEntity.noContent().build();
     }
 

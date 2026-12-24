@@ -49,6 +49,23 @@ class VidyaSetuBackendApplicationTests {
 	}
 
 	@Test
+	void passwordResetEndpointsArePublicButLegacyEmailOnlyResetIsDisabled() throws Exception {
+		assertEquals(400, post("/api/v1/auth/forgot-password", "{}").statusCode());
+		assertEquals(400, post("/api/v1/auth/reset-password-token", "{}").statusCode());
+		assertEquals(401, post("/api/v1/users/passwords", "{}").statusCode());
+		String token = jwtService.issueToken(new UserAccount(
+				"admin-id", "Admin", "admin@example.com", "unused", UserRole.ADMIN));
+		HttpRequest request = HttpRequest.newBuilder()
+				.uri(URI.create("http://localhost:" + port + "/api/v1/users/passwords"))
+				.header("Authorization", "Bearer " + token)
+				.header("Content-Type", "application/json")
+				.POST(HttpRequest.BodyPublishers.ofString("{}"))
+				.build();
+		assertEquals(403, HttpClient.newHttpClient()
+				.send(request, HttpResponse.BodyHandlers.ofString()).statusCode());
+	}
+
+	@Test
 	void nonAdminTokenCannotAccessAdminCatalog() throws Exception {
 		String token = jwtService.issueToken(new UserAccount(
 				"student-id", "Student", "student@example.com", "unused", UserRole.STUDENT));
@@ -83,6 +100,15 @@ class VidyaSetuBackendApplicationTests {
 		HttpRequest request = HttpRequest.newBuilder()
 				.uri(URI.create("http://localhost:" + port + path))
 				.GET()
+				.build();
+		return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
+	}
+
+	private HttpResponse<String> post(String path, String body) throws Exception {
+		HttpRequest request = HttpRequest.newBuilder()
+				.uri(URI.create("http://localhost:" + port + path))
+				.header("Content-Type", "application/json")
+				.POST(HttpRequest.BodyPublishers.ofString(body))
 				.build();
 		return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.ofString());
 	}

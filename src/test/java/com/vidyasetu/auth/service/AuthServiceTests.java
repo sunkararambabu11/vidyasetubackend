@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -26,6 +27,7 @@ import com.vidyasetu.auth.dto.RegisterRequest;
 import com.vidyasetu.auth.model.UserAccount;
 import com.vidyasetu.auth.model.UserRole;
 import com.vidyasetu.auth.repository.RefreshTokenRevocationRepository;
+import com.vidyasetu.auth.repository.PasswordResetTokenRepository;
 import com.vidyasetu.auth.repository.UserRepository;
 import com.vidyasetu.auth.service.AuthExceptions.DuplicateEmailException;
 import com.vidyasetu.auth.service.AuthExceptions.InvalidCredentialsException;
@@ -39,7 +41,8 @@ class AuthServiceTests {
 			new InMemoryRefreshTokenRevocationRepository();
 	private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
 	private final JwtService jwtService = new JwtService(JWT_SECRET, 3600, 2592000);
-	private final AuthService authService = new AuthService(repository, passwordEncoder, jwtService, revocations);
+	private final AuthService authService = new AuthService(repository, passwordEncoder, jwtService, revocations,
+			mock(PasswordResetTokenRepository.class), mock(ResendEmailService.class), Runnable::run);
 
 	@Test
 	void registerNormalizesEmailAndStoresOnlyPasswordHash() {

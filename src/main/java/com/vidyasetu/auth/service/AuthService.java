@@ -4,49 +4,74 @@ package com.vidyasetu.auth.service;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.security.SecureRandom;
+import java.time.Instant;
+import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
 import java.util.UUID;
+import java.util.concurrent.Executor;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
 
 import com.vidyasetu.auth.dto.AdminPasswordChangeRequest;
+import com.vidyasetu.auth.dto.ForgotPasswordRequest;
 import com.vidyasetu.auth.dto.LoginRequest;
 import com.vidyasetu.auth.dto.LoginResponse;
 import com.vidyasetu.auth.dto.PasswordResetRequest;
 import com.vidyasetu.auth.dto.PublicPasswordResetRequest;
 import com.vidyasetu.auth.dto.RefreshTokenRequest;
 import com.vidyasetu.auth.dto.RegisterRequest;
+import com.vidyasetu.auth.dto.ResetPasswordWithTokenRequest;
 import com.vidyasetu.auth.dto.UserResponse;
 import com.vidyasetu.auth.model.UserAccount;
 import com.vidyasetu.auth.model.UserRole;
 import com.vidyasetu.auth.repository.RefreshTokenRevocationRepository;
+import com.vidyasetu.auth.repository.PasswordResetTokenRepository;
 import com.vidyasetu.auth.repository.UserRepository;
 import com.vidyasetu.auth.service.AuthExceptions.AccountNotFoundException;
 import com.vidyasetu.auth.service.AuthExceptions.DuplicateEmailException;
 import com.vidyasetu.auth.service.AuthExceptions.InvalidCredentialsException;
 import com.vidyasetu.auth.service.AuthExceptions.InvalidRefreshTokenException;
 import com.vidyasetu.auth.service.AuthExceptions.InvalidRegistrationException;
+import com.vidyasetu.auth.service.ResendEmailService.EmailDeliveryException;
+import com.vidyasetu.cloudflare.D1ApiException;
 
 @Service
 public class AuthService {
+    private static final Logger log = LoggerFactory.getLogger(AuthService.class);
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final long RESET_TOKEN_LIFETIME_SECONDS = 300;
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final RefreshTokenRevocationRepository refreshTokenRevocationRepository;
+    private final PasswordResetTokenRepository passwordResetTokenRepository;
+    private final ResendEmailService resendEmailService;
+    private final Executor passwordResetExecutor;
 
     public AuthService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
-            RefreshTokenRevocationRepository refreshTokenRevocationRepository) {
+            RefreshTokenRevocationRepository refreshTokenRevocationRepository,
+            PasswordResetTokenRepository passwordResetTokenRepository,
+            ResendEmailService resendEmailService,
+            @Qualifier("passwordResetExecutor") Executor passwordResetExecutor) {
 
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.refreshTokenRevocationRepository = refreshTokenRevocationRepository;
+        this.passwordResetTokenRepository = passwordResetTokenRepository;
+        this.resendEmailService = resendEmailService;
+        this.passwordResetExecutor = passwordResetExecutor;
     }
 
     // Public registration: STUDENT and TEACHER only
@@ -180,6 +205,48 @@ public class AuthService {
                     claims.getExpiration().toInstant().getEpochSecond());
         } catch (io.jsonwebtoken.JwtException | IllegalArgumentException exception) {
             throw new InvalidRefreshTokenException();
+        }
+    }
+
+    public void forgotPassword(ForgotPasswordRequest request) {
+        String email = normalizeEmail(request.email());
+        passwordResetExecutor.execute(() -> {
+            try {
+                userRepository.findByEmail(email).ifPresent(account -> {
+                    byte[] tokenBytes = new byte[32];
+                    SECURE_RANDOM.nextBytes(tokenBytes);
+                    String token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
+                    passwordResetTokenRepository.insert(
+                            UUID.randomUUID().toString(), account.id(), tokenHash(token),
+                            Instant.now().getEpochSecond() + RESET_TOKEN_LIFETIME_SECONDS);
+                    resendEmailService.sendPasswordResetEmail(account.email(),
+                            "https://edvancedacademics.com/reset-password?token=" + token);
+                });
+            } catch (D1ApiException | RestClientException | EmailDeliveryException exception) {
+                String reason = exception instanceof EmailDeliveryException
+                        ? exception.getMessage() : exception.getClass().getSimpleName();
+                log.error("Password reset request could not be completed: {}", reason);
+            }
+        });
+    }
+
+    public void resetPasswordWithToken(ResetPasswordWithTokenRequest request) {
+        if (!request.newPassword().equals(request.confirmPassword())) {
+            throw new InvalidRegistrationException("newPassword and confirmPassword must match.");
+        }
+        validatePasswordLength(request.newPassword());
+        String hash = tokenHash(request.token());
+        String userId = passwordResetTokenRepository.findUserIdByTokenHash(hash, Instant.now().getEpochSecond())
+                .orElseThrow(() -> new InvalidRegistrationException("Reset link is invalid or expired."));
+        UserAccount account = userRepository.findById(userId)
+                .orElseThrow(() -> new InvalidRegistrationException("Reset link is invalid or expired."));
+        if (passwordEncoder.matches(request.newPassword(), account.passwordHash())) {
+            throw new InvalidRegistrationException("newPassword must differ from the current password.");
+        }
+        String passwordHash = passwordEncoder.encode(request.newPassword());
+        if (!passwordResetTokenRepository.updatePasswordAndConsumeToken(
+                userId, hash, Instant.now().getEpochSecond(), passwordHash)) {
+            throw new InvalidRegistrationException("Reset link is invalid or expired.");
         }
     }
 
