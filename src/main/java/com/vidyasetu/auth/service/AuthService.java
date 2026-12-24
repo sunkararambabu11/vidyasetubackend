@@ -15,6 +15,7 @@ import com.vidyasetu.auth.dto.AdminPasswordChangeRequest;
 import com.vidyasetu.auth.dto.LoginRequest;
 import com.vidyasetu.auth.dto.LoginResponse;
 import com.vidyasetu.auth.dto.PasswordResetRequest;
+import com.vidyasetu.auth.dto.PublicPasswordResetRequest;
 import com.vidyasetu.auth.dto.RefreshTokenRequest;
 import com.vidyasetu.auth.dto.RegisterRequest;
 import com.vidyasetu.auth.dto.UserResponse;
@@ -230,6 +231,29 @@ public class AuthService {
                 passwordEncoder.encode(request.newPassword()))) {
 
             throw new InvalidCredentialsException();
+        }
+    }
+
+    public void resetPasswordByEmail(PublicPasswordResetRequest request) {
+        if (!request.newPassword().equals(request.confirmPassword())) {
+            throw new InvalidRegistrationException(
+                    "newPassword and confirmPassword must match.");
+        }
+
+        validatePasswordLength(request.newPassword());
+
+        UserAccount account = userRepository.findByEmail(normalizeEmail(request.email()))
+                .orElseThrow(AccountNotFoundException::new);
+
+        if (passwordEncoder.matches(request.newPassword(), account.passwordHash())) {
+            throw new InvalidRegistrationException(
+                    "newPassword must differ from the current password.");
+        }
+
+        if (!userRepository.updatePassword(
+                account.id(),
+                passwordEncoder.encode(request.newPassword()))) {
+            throw new AccountNotFoundException();
         }
     }
 

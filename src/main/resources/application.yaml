@@ -15,8 +15,9 @@ security:
     expiration-seconds: 3600
     refresh-expiration-seconds: 2592000
 
-
-
-
+app:
+  rate-limit:
+    max-requests: 5
+    window-seconds: 1
 
  

@@ -17,7 +17,9 @@ import com.vidyasetu.auth.model.UserAccount;
 import com.vidyasetu.auth.model.UserRole;
 import com.vidyasetu.auth.service.JwtService;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(
+		webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+		properties = "app.rate-limit.max-requests=100")
 class VidyaSetuBackendApplicationTests {
 	@Value("${local.server.port}")
 	private int port;

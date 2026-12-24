@@ -13,6 +13,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -32,9 +33,19 @@ public class SecurityConfiguration {
 	}
 
 	@Bean
+	FilterRegistrationBean<ApiRateLimitFilter> apiRateLimitFilterRegistration(
+			ApiRateLimitFilter apiRateLimitFilter) {
+		FilterRegistrationBean<ApiRateLimitFilter> registration =
+				new FilterRegistrationBean<>(apiRateLimitFilter);
+		registration.setEnabled(false);
+		return registration;
+	}
+
+	@Bean
 	SecurityFilterChain securityFilterChain(
 			HttpSecurity http,
 			JwtAuthenticationFilter jwtAuthenticationFilter,
+			ApiRateLimitFilter apiRateLimitFilter,
 			CorsConfigurationSource corsConfigurationSource) throws Exception {
 		return http
 				.cors(cors -> cors.configurationSource(corsConfigurationSource))
@@ -59,10 +70,12 @@ public class SecurityConfiguration {
 						.requestMatchers("/", "/api/v1/auth/register", "/api/v1/auth/login",
 								"/api/v1/auth/refresh", "/api/v1/auth/logout")
 						.permitAll()
+						.requestMatchers(HttpMethod.POST, "/api/v1/users/passwords").permitAll()
 						.anyRequest().authenticated())
 				.exceptionHandling(exceptions -> exceptions
 						.authenticationEntryPoint((request, response, exception) ->
 								response.sendError(401, "Authentication is required.")))
+				.addFilterBefore(apiRateLimitFilter, SecurityContextHolderFilter.class)
 				.addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
 				.build();
 	}

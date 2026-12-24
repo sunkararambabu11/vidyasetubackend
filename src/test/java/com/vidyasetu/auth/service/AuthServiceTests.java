@@ -20,6 +20,7 @@ import com.vidyasetu.auth.controller.AuthExceptionHandler;
 import com.vidyasetu.auth.dto.AdminPasswordChangeRequest;
 import com.vidyasetu.auth.dto.LoginRequest;
 import com.vidyasetu.auth.dto.PasswordResetRequest;
+import com.vidyasetu.auth.dto.PublicPasswordResetRequest;
 import com.vidyasetu.auth.dto.RefreshTokenRequest;
 import com.vidyasetu.auth.dto.RegisterRequest;
 import com.vidyasetu.auth.model.UserAccount;
@@ -196,6 +197,36 @@ class AuthServiceTests {
 				new PasswordResetRequest("Ravi@12345", "NewPass@123", "mismatch")));
 		assertTrue(passwordEncoder.matches("Ravi@12345",
 				repository.findByEmail(user.email()).orElseThrow().passwordHash()));
+	}
+
+	@Test
+	void publicResetPasswordByEmailChangesCredentialBeforeLogin() {
+		authService.register(new RegisterRequest(
+				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.STUDENT));
+
+		authService.resetPasswordByEmail(new PublicPasswordResetRequest(
+				"RAVI@GMAIL.COM", "NewPass@123", "NewPass@123"));
+
+		assertTrue(passwordEncoder.matches(
+				"NewPass@123",
+				repository.findByEmail("ravi@gmail.com").orElseThrow().passwordHash()));
+		assertThrows(InvalidCredentialsException.class,
+				() -> authService.login(new LoginRequest("ravi@gmail.com", "Ravi@12345")));
+		assertEquals("ravi@gmail.com",
+				authService.login(new LoginRequest("ravi@gmail.com", "NewPass@123")).user().email());
+	}
+
+	@Test
+	void publicResetPasswordValidatesConfirmationAndSamePassword() {
+		var user = authService.register(new RegisterRequest(
+				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.STUDENT));
+
+		assertThrows(InvalidRegistrationException.class,
+				() -> authService.resetPasswordByEmail(new PublicPasswordResetRequest(
+						user.email(), "NewPass@123", "different")));
+		assertThrows(InvalidRegistrationException.class,
+				() -> authService.resetPasswordByEmail(new PublicPasswordResetRequest(
+						user.email(), "Ravi@12345", "Ravi@12345")));
 	}
 
 	@Test
