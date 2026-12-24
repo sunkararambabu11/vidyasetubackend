@@ -2,7 +2,6 @@ package com.vidyasetu.catalog.service;
 
 import java.util.List;
 import java.util.Locale;
-import java.util.UUID;
 
 import org.springframework.stereotype.Service;
 
@@ -38,7 +37,7 @@ public class CatalogService {
 
 	public CatalogCategory createCategory(CategoryRequest request) {
 		CatalogCategory category = new CatalogCategory(
-				UUID.randomUUID().toString(),
+				null,
 				normalizeCode(request.code()),
 				normalizeRequired(request.name(), "name"),
 				normalizeOptional(request.description()),
@@ -48,7 +47,11 @@ public class CatalogService {
 		if (!catalogRepository.insertCategory(category)) {
 			throw new CatalogConflictException("A category with this code already exists.");
 		}
-		return categoryById(category.id());
+		return catalogRepository.findActiveCategories().stream()
+				.filter(c -> c.code().equals(category.code()))
+				.findFirst()
+				.orElseThrow(() -> new CatalogConflictException(
+						"A category with this code already exists."));
 	}
 
 	public CatalogCategory updateCategory(String id, CategoryRequest request) {
@@ -79,7 +82,7 @@ public class CatalogService {
 		String categoryId = normalizeRequired(request.categoryId(), "categoryId");
 		requireCategory(categoryId);
 		CatalogSubcategory subcategory = new CatalogSubcategory(
-				UUID.randomUUID().toString(),
+				null,
 				categoryId,
 				normalizeCode(request.code()),
 				normalizeRequired(request.name(), "name"),
@@ -88,9 +91,14 @@ public class CatalogService {
 				null,
 				null);
 		if (!catalogRepository.insertSubcategory(subcategory)) {
-			throw new CatalogConflictException("A subcategory with this code already exists in the category.");
+			throw new CatalogConflictException(
+					"A subcategory with this code already exists in the category.");
 		}
-		return subcategoryById(subcategory.id());
+		return catalogRepository.findActiveSubcategories(categoryId).stream()
+				.filter(s -> s.code().equals(subcategory.code()))
+				.findFirst()
+				.orElseThrow(() -> new CatalogConflictException(
+						"A subcategory with this code already exists in the category."));
 	}
 
 	public CatalogSubcategory updateSubcategory(String id, SubcategoryRequest request) {
@@ -107,7 +115,8 @@ public class CatalogService {
 				existing.createdAt(),
 				null);
 		if (!catalogRepository.updateSubcategory(updated)) {
-			throw new CatalogConflictException("A subcategory with this code already exists in the category.");
+			throw new CatalogConflictException(
+					"A subcategory with this code already exists in the category.");
 		}
 		return subcategoryById(id);
 	}

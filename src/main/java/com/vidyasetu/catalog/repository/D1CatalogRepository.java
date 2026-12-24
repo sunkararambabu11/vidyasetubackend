@@ -33,7 +33,8 @@ public class D1CatalogRepository implements CatalogRepository {
 						+ " WHEN 'SCHOOL' THEN 1"
 						+ " WHEN 'JOB_PREPARATION' THEN 2"
 						+ " WHEN 'SPORTS' THEN 3"
-						+ " ELSE 4 END, name COLLATE NOCASE",
+						+ " WHEN 'DEGREE' THEN 4"
+						+ " ELSE 5 END, name COLLATE NOCASE",
 				List.of()).stream()
 				.map(this::toCategory)
 				.toList();
@@ -44,7 +45,8 @@ public class D1CatalogRepository implements CatalogRepository {
 		return d1Client.queryRows(
 				"SELECT s." + SUBCATEGORY_COLUMNS.replace(", ", ", s.")
 						+ " FROM subcategories s JOIN categories c ON c.id = s.category_id"
-						+ " WHERE s.category_id = ? AND s.is_active = 1 AND c.is_active = 1"
+						+ " WHERE s.category_id = CAST(? AS INTEGER)"
+						+ " AND s.is_active = 1 AND c.is_active = 1"
 						+ " ORDER BY CASE WHEN s.code LIKE 'CLASS_%'"
 						+ " THEN CAST(substr(s.code, 7) AS INTEGER) ELSE 999 END,"
 						+ " s.name COLLATE NOCASE",
@@ -56,7 +58,8 @@ public class D1CatalogRepository implements CatalogRepository {
 	@Override
 	public Optional<CatalogCategory> findCategoryById(String id) {
 		return d1Client.queryRows(
-				"SELECT " + CATEGORY_COLUMNS + " FROM categories WHERE id = ? LIMIT 1",
+				"SELECT " + CATEGORY_COLUMNS
+						+ " FROM categories WHERE id = CAST(? AS INTEGER) LIMIT 1",
 				List.of(id)).stream()
 				.findFirst()
 				.map(this::toCategory);
@@ -65,7 +68,8 @@ public class D1CatalogRepository implements CatalogRepository {
 	@Override
 	public Optional<CatalogSubcategory> findSubcategoryById(String id) {
 		return d1Client.queryRows(
-				"SELECT " + SUBCATEGORY_COLUMNS + " FROM subcategories WHERE id = ? LIMIT 1",
+				"SELECT " + SUBCATEGORY_COLUMNS
+						+ " FROM subcategories WHERE id = CAST(? AS INTEGER) LIMIT 1",
 				List.of(id)).stream()
 				.findFirst()
 				.map(this::toSubcategory);
@@ -73,15 +77,15 @@ public class D1CatalogRepository implements CatalogRepository {
 
 	@Override
 	public boolean insertCategory(CatalogCategory category) {
-		return d1Client.changes(
-				"INSERT INTO categories (id, code, name, description, is_active) "
-						+ "VALUES (?, ?, ?, ?, ?) ON CONFLICT(code) DO NOTHING",
+		List<JsonNode> rows = d1Client.queryRows(
+				"INSERT INTO categories (code, name, description, is_active) "
+						+ "VALUES (?, ?, ?, ?) ON CONFLICT(code) DO NOTHING RETURNING id",
 				Arrays.<Object>asList(
-						category.id(),
 						category.code(),
 						category.name(),
 						category.description(),
-						category.active() ? 1 : 0)) == 1;
+						category.active() ? 1 : 0));
+		return !rows.isEmpty();
 	}
 
 	@Override
@@ -89,8 +93,9 @@ public class D1CatalogRepository implements CatalogRepository {
 		return d1Client.changes(
 				"UPDATE categories SET code = ?, name = ?, description = ?,"
 						+ " updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
-						+ " WHERE id = ? AND NOT EXISTS ("
-						+ "SELECT 1 FROM categories WHERE code = ? AND id <> ?)",
+						+ " WHERE id = CAST(? AS INTEGER) AND NOT EXISTS ("
+						+ "SELECT 1 FROM categories WHERE code = ?"
+						+ " AND id <> CAST(? AS INTEGER))",
 				Arrays.<Object>asList(
 						category.code(),
 						category.name(),
@@ -104,33 +109,36 @@ public class D1CatalogRepository implements CatalogRepository {
 	public boolean setCategoryActive(String id, boolean active) {
 		return d1Client.changes(
 				"UPDATE categories SET is_active = ?,"
-						+ " updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+						+ " updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+						+ " WHERE id = CAST(? AS INTEGER)",
 				List.of(active ? 1 : 0, id)) == 1;
 	}
 
 	@Override
 	public boolean insertSubcategory(CatalogSubcategory subcategory) {
-		return d1Client.changes(
-				"INSERT INTO subcategories (id, category_id, code, name, description, is_active) "
-						+ "VALUES (?, ?, ?, ?, ?, ?) "
-						+ "ON CONFLICT(category_id, code) DO NOTHING",
+		List<JsonNode> rows = d1Client.queryRows(
+				"INSERT INTO subcategories (category_id, code, name, description, is_active) "
+						+ "VALUES (CAST(? AS INTEGER), ?, ?, ?, ?) "
+						+ "ON CONFLICT(category_id, code) DO NOTHING RETURNING id",
 				Arrays.<Object>asList(
-						subcategory.id(),
 						subcategory.categoryId(),
 						subcategory.code(),
 						subcategory.name(),
 						subcategory.description(),
-						subcategory.active() ? 1 : 0)) == 1;
+						subcategory.active() ? 1 : 0));
+		return !rows.isEmpty();
 	}
 
 	@Override
 	public boolean updateSubcategory(CatalogSubcategory subcategory) {
 		return d1Client.changes(
-				"UPDATE subcategories SET category_id = ?, code = ?, name = ?, description = ?,"
+				"UPDATE subcategories SET category_id = CAST(? AS INTEGER),"
+						+ " code = ?, name = ?, description = ?,"
 						+ " updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
-						+ " WHERE id = ? AND NOT EXISTS ("
+						+ " WHERE id = CAST(? AS INTEGER) AND NOT EXISTS ("
 						+ "SELECT 1 FROM subcategories"
-						+ " WHERE category_id = ? AND code = ? AND id <> ?)",
+						+ " WHERE category_id = CAST(? AS INTEGER) AND code = ?"
+						+ " AND id <> CAST(? AS INTEGER))",
 				Arrays.<Object>asList(
 						subcategory.categoryId(),
 						subcategory.code(),
@@ -146,13 +154,14 @@ public class D1CatalogRepository implements CatalogRepository {
 	public boolean setSubcategoryActive(String id, boolean active) {
 		return d1Client.changes(
 				"UPDATE subcategories SET is_active = ?,"
-						+ " updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?",
+						+ " updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+						+ " WHERE id = CAST(? AS INTEGER)",
 				List.of(active ? 1 : 0, id)) == 1;
 	}
 
 	private CatalogCategory toCategory(JsonNode row) {
 		return new CatalogCategory(
-				requiredText(row, "id"),
+				requiredId(row, "id"),
 				requiredText(row, "code"),
 				requiredText(row, "name"),
 				optionalText(row, "description"),
@@ -163,14 +172,22 @@ public class D1CatalogRepository implements CatalogRepository {
 
 	private CatalogSubcategory toSubcategory(JsonNode row) {
 		return new CatalogSubcategory(
-				requiredText(row, "id"),
-				requiredText(row, "category_id"),
+				requiredId(row, "id"),
+				requiredId(row, "category_id"),
 				requiredText(row, "code"),
 				requiredText(row, "name"),
 				optionalText(row, "description"),
 				requiredActive(row),
 				requiredText(row, "created_at"),
 				requiredText(row, "updated_at"));
+	}
+
+	private String requiredId(JsonNode row, String name) {
+		JsonNode value = row.get(name);
+		if (value == null || value.isNull()) {
+			throw new IllegalStateException("Cloudflare D1 catalog row is missing " + name + ".");
+		}
+		return value.asText();
 	}
 
 	private String requiredText(JsonNode row, String name) {
