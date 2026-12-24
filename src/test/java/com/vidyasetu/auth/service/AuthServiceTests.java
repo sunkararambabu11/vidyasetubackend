@@ -190,6 +190,32 @@ class AuthServiceTests {
 	}
 
 	@Test
+	void passwordChangesInvalidateOldRefreshTokensAndAllowNewSessions() {
+		var user = authService.register(new RegisterRequest(
+				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.STUDENT));
+		var old = authService.login(new LoginRequest(user.email(), "Ravi@12345"));
+		authService.resetPassword(user.id(),
+				new PasswordResetRequest("Ravi@12345", "NewPass@123", "NewPass@123"));
+
+		assertThrows(InvalidRefreshTokenException.class,
+				() -> authService.refresh(new RefreshTokenRequest(old.refreshToken())));
+		var current = authService.login(new LoginRequest(user.email(), "NewPass@123"));
+		assertEquals(user.email(), authService.refresh(new RefreshTokenRequest(current.refreshToken())).user().email());
+	}
+
+	@Test
+	void adminPasswordChangeInvalidatesOldRefreshTokens() {
+		var user = authService.register(new RegisterRequest(
+				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.STUDENT));
+		var old = authService.login(new LoginRequest(user.email(), "Ravi@12345"));
+		authService.changePasswordByAdmin(new AdminPasswordChangeRequest(
+				null, user.id(), null, "NewPass@123", "NewPass@123"));
+
+		assertThrows(InvalidRefreshTokenException.class,
+				() -> authService.refresh(new RefreshTokenRequest(old.refreshToken())));
+	}
+
+	@Test
 	void resetPasswordRequiresCurrentPasswordAndMatchingConfirmation() {
 		var user = authService.register(new RegisterRequest(
 				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.STUDENT));
@@ -304,7 +330,7 @@ class AuthServiceTests {
 			}
 			UserAccount user = existing.get();
 			users.put(user.email(), new UserAccount(
-					user.id(), user.fullName(), user.email(), passwordHash, user.role()));
+					user.id(), user.fullName(), user.email(), passwordHash, user.role(), user.sessionVersion() + 1));
 			return true;
 		}
 	}

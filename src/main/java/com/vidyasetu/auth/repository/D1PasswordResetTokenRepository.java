@@ -49,7 +49,8 @@ public class D1PasswordResetTokenRepository implements PasswordResetTokenReposit
 			String userId, String tokenHash, long nowEpochSeconds, String passwordHash) {
 		List<JsonNode> results = d1Client.batch(List.of(
 				new D1BatchStatement(
-						"UPDATE users SET password_hash = ? WHERE id = ? AND EXISTS"
+						"UPDATE users SET password_hash = ?, session_version = session_version + 1"
+								+ " WHERE id = ? AND EXISTS"
 								+ " (SELECT 1 FROM password_reset_tokens"
 								+ " WHERE token_hash = ? AND user_id = ? AND used = 0 AND expires_at > ?)",
 						List.<Object>of(passwordHash, userId, tokenHash, userId, nowEpochSeconds)),

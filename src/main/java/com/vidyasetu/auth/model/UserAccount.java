@@ -5,5 +5,9 @@ public record UserAccount(
 		String fullName,
 		String email,
 		String passwordHash,
-		UserRole role) {
+		UserRole role,
+		long sessionVersion) {
+	public UserAccount(String id, String fullName, String email, String passwordHash, UserRole role) {
+		this(id, fullName, email, passwordHash, role, 0);
+	}
 }

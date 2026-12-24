@@ -25,7 +25,7 @@ public class D1UserRepository implements UserRepository {
     @Override
     public Optional<UserAccount> findByEmail(String email) {
         return d1Client.queryRows(
-                "SELECT id, full_name, email, password_hash, role FROM users WHERE email = ? LIMIT 1",
+                "SELECT id, full_name, email, password_hash, role, session_version FROM users WHERE email = ? LIMIT 1",
                 List.<Object>of(email)
         ).stream()
          .findFirst()
@@ -35,7 +35,7 @@ public class D1UserRepository implements UserRepository {
     @Override
     public Optional<UserAccount> findById(String id) {
         return d1Client.queryRows(
-                "SELECT id, full_name, email, password_hash, role FROM users WHERE id = ? LIMIT 1",
+                "SELECT id, full_name, email, password_hash, role, session_version FROM users WHERE id = ? LIMIT 1",
                 List.<Object>of(id)
         ).stream()
          .findFirst()
@@ -45,7 +45,7 @@ public class D1UserRepository implements UserRepository {
     @Override
     public Optional<UserAccount> findByProfileId(String profileId) {
         return d1Client.queryRows(
-                "SELECT id, full_name, email, password_hash, role FROM users"
+                "SELECT id, full_name, email, password_hash, role, session_version FROM users"
                         + " WHERE id IN ("
                         + "SELECT user_id FROM student_profiles WHERE id = ?"
                         + " UNION SELECT user_id FROM teacher_profiles WHERE id = ?"
@@ -76,7 +76,7 @@ public class D1UserRepository implements UserRepository {
     @Override
     public boolean updatePassword(String id, String passwordHash) {
         return d1Client.changes(
-                "UPDATE users SET password_hash = ? WHERE id = ?",
+                "UPDATE users SET password_hash = ?, session_version = session_version + 1 WHERE id = ?",
                 List.<Object>of(passwordHash, id)
         ) == 1;
     }
@@ -87,8 +87,18 @@ public class D1UserRepository implements UserRepository {
                 requiredText(row, "full_name"),
                 requiredText(row, "email"),
                 requiredText(row, "password_hash"),
-                UserRole.valueOf(requiredText(row, "role"))
+                UserRole.valueOf(requiredText(row, "role")),
+                requiredSessionVersion(row)
         );
+    }
+
+    private long requiredSessionVersion(JsonNode row) {
+        JsonNode version = row.get("session_version");
+        if (version == null || !version.isIntegralNumber() || !version.canConvertToLong()
+                || version.asLong() < 0) {
+            throw new IllegalStateException("Cloudflare D1 user row has invalid session_version.");
+        }
+        return version.asLong();
     }
 
     private String requiredText(JsonNode row, String name) {

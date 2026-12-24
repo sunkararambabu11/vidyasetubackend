@@ -35,6 +35,7 @@ public class JwtService {
 		return Jwts.builder()
 				.subject(user.id())
 				.claim("role", user.role().name())
+				.claim("session_version", user.sessionVersion())
 				.issuedAt(Date.from(issuedAt))
 				.expiration(Date.from(issuedAt.plusSeconds(expirationSeconds)))
 				.signWith(signingKey())
@@ -46,6 +47,7 @@ public class JwtService {
 		return Jwts.builder()
 				.subject(user.id())
 				.claim("token_use", "refresh")
+				.claim("session_version", user.sessionVersion())
 				.issuedAt(Date.from(issuedAt))
 				.expiration(Date.from(issuedAt.plusSeconds(refreshExpirationSeconds)))
 				.signWith(signingKey())
@@ -66,6 +68,12 @@ public class JwtService {
 			throw new io.jsonwebtoken.JwtException("Token is not a refresh token.");
 		}
 		return claims;
+	}
+
+	public boolean hasCurrentSessionVersion(Claims claims, UserAccount user) {
+		Object version = claims.get("session_version");
+		return (version instanceof Integer || version instanceof Long)
+				&& ((Number) version).longValue() == user.sessionVersion();
 	}
 
 	public long expirationSeconds() {

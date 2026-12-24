@@ -37,7 +37,6 @@ import com.vidyasetu.auth.model.UserRole;
 import com.vidyasetu.auth.repository.PasswordResetTokenRepository;
 import com.vidyasetu.auth.repository.RefreshTokenRevocationRepository;
 import com.vidyasetu.auth.repository.UserRepository;
-import com.vidyasetu.auth.service.AuthExceptions.AccountNotFoundException;
 import com.vidyasetu.auth.service.AuthExceptions.InvalidRegistrationException;
 import com.vidyasetu.auth.service.ResendEmailService.EmailDeliveryException;
 
@@ -81,7 +80,7 @@ class PasswordResetTests {
 	}
 
 	@Test
-	void forgotPasswordChecksAccountBeforeQueuingDelivery() {
+	void forgotPasswordQueuesBothAddressesBeforeLookingUpAccounts() {
 		List<Runnable> queued = new ArrayList<>();
 		AuthService asynchronous = new AuthService(users, encoder, mock(JwtService.class),
 				mock(RefreshTokenRevocationRepository.class), tokens, email, queued::add);
@@ -89,27 +88,34 @@ class PasswordResetTests {
 		when(users.findByEmail("missing@example.com")).thenReturn(Optional.empty());
 
 		asynchronous.forgotPassword(new ForgotPasswordRequest("user@example.com"));
-		assertThrows(AccountNotFoundException.class,
-				() -> asynchronous.forgotPassword(new ForgotPasswordRequest("missing@example.com")));
+		asynchronous.forgotPassword(new ForgotPasswordRequest("missing@example.com"));
 
-		assertEquals(1, queued.size());
+		assertEquals(2, queued.size());
+		verifyNoInteractions(users, tokens, email);
+		queued.get(1).run();
+		verify(users).findByEmail("missing@example.com");
 		verifyNoInteractions(tokens, email);
 	}
 
 	@Test
-	void forgotPasswordReturnsNotFoundForUnknownEmail() throws Exception {
+	void forgotPasswordReturnsSameResponseForKnownAndUnknownEmail() throws Exception {
 		when(users.findByEmail("missing@example.com")).thenReturn(Optional.empty());
+		when(users.findByEmail("user@example.com")).thenReturn(Optional.of(account));
 		var mvc = MockMvcBuilders.standaloneSetup(new AuthController(service))
 				.setControllerAdvice(new AuthExceptionHandler()).build();
 
-		var result = mvc.perform(post("/api/v1/auth/forgot-password")
+		var missing = mvc.perform(post("/api/v1/auth/forgot-password")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("{\"email\":\"missing@example.com\"}"))
-				.andExpect(status().isNotFound())
+				.andExpect(status().isOk())
 				.andReturn();
-
-		assertTrue(result.getResponse().getContentAsString().contains("User account was not found."));
 		verifyNoInteractions(tokens, email);
+		var existing = mvc.perform(post("/api/v1/auth/forgot-password")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"email\":\"user@example.com\"}"))
+				.andExpect(status().isOk())
+				.andReturn();
+		assertEquals(existing.getResponse().getContentAsString(), missing.getResponse().getContentAsString());
 	}
 
 	@Test

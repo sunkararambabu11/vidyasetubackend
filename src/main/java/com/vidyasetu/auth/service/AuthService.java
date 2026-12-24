@@ -182,6 +182,9 @@ public class AuthService {
 
             account = userRepository.findById(claims.getSubject())
                     .orElseThrow(InvalidRefreshTokenException::new);
+            if (!jwtService.hasCurrentSessionVersion(claims, account)) {
+                throw new InvalidRefreshTokenException();
+            }
 
         } catch (io.jsonwebtoken.JwtException
                 | IllegalArgumentException exception) {
@@ -209,18 +212,19 @@ public class AuthService {
     }
 
     public void forgotPassword(ForgotPasswordRequest request) {
-        UserAccount account = userRepository.findByEmail(normalizeEmail(request.email()))
-                .orElseThrow(AccountNotFoundException::new);
+        String email = normalizeEmail(request.email());
         passwordResetExecutor.execute(() -> {
             try {
-                byte[] tokenBytes = new byte[32];
-                SECURE_RANDOM.nextBytes(tokenBytes);
-                String token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
-                passwordResetTokenRepository.insert(
-                        UUID.randomUUID().toString(), account.id(), tokenHash(token),
-                        Instant.now().getEpochSecond() + RESET_TOKEN_LIFETIME_SECONDS);
-                resendEmailService.sendPasswordResetEmail(account.email(),
-                        "https://edvancedacademics.com/reset-password?token=" + token);
+                userRepository.findByEmail(email).ifPresent(account -> {
+                    byte[] tokenBytes = new byte[32];
+                    SECURE_RANDOM.nextBytes(tokenBytes);
+                    String token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
+                    passwordResetTokenRepository.insert(
+                            UUID.randomUUID().toString(), account.id(), tokenHash(token),
+                            Instant.now().getEpochSecond() + RESET_TOKEN_LIFETIME_SECONDS);
+                    resendEmailService.sendPasswordResetEmail(account.email(),
+                            "https://edvancedacademics.com/reset-password?token=" + token);
+                });
             } catch (D1ApiException | RestClientException | EmailDeliveryException exception) {
                 String reason = exception instanceof EmailDeliveryException
                         ? exception.getMessage() : exception.getClass().getSimpleName();

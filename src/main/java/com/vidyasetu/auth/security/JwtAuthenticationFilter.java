@@ -11,6 +11,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import com.vidyasetu.auth.model.UserRole;
+import com.vidyasetu.auth.model.UserAccount;
+import com.vidyasetu.auth.repository.UserRepository;
 import com.vidyasetu.auth.service.JwtService;
 
 import io.jsonwebtoken.Claims;
@@ -23,9 +25,11 @@ import jakarta.servlet.http.HttpServletResponse;
 @Component
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 	private final JwtService jwtService;
+	private final UserRepository userRepository;
 
-	public JwtAuthenticationFilter(JwtService jwtService) {
+	public JwtAuthenticationFilter(JwtService jwtService, UserRepository userRepository) {
 		this.jwtService = jwtService;
+		this.userRepository = userRepository;
 	}
 
 	@Override
@@ -48,6 +52,11 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 		if (authorization != null && authorization.startsWith("Bearer ")) {
 			try {
 				Claims claims = jwtService.parseToken(authorization.substring(7));
+				UserAccount user = userRepository.findById(claims.getSubject())
+						.orElseThrow(() -> new JwtException("Account not found."));
+				if (!jwtService.hasCurrentSessionVersion(claims, user)) {
+					throw new JwtException("Session has been invalidated.");
+				}
 				UserRole role = UserRole.valueOf(claims.get("role", String.class));
 				UsernamePasswordAuthenticationToken authentication =
 						new UsernamePasswordAuthenticationToken(
