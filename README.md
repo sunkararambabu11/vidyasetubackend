@@ -3,10 +3,12 @@
 ## Password recovery
 
 - `POST /api/v1/auth/forgot-password` accepts `{"email":"user@example.com"}`.
-  Valid requests return `200` whether or not the account exists.
+  Registered accounts return `200` when the request is queued; unregistered
+  addresses return `404` with `"User account was not found."` This exposes
+  whether an email address is registered.
 - `POST /api/v1/auth/reset-password-token` accepts
   `{"token":"...","newPassword":"...","confirmPassword":"..."}` and returns
-  `204` on success. Reset links expire after 30 minutes and can be used once.
+  `204` on success. Reset links expire after 5 minutes and can be used once.
 - The previous email-only `POST /api/v1/users/passwords` endpoint is disabled.
 
 Before deploying, apply

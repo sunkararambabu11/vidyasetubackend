@@ -12,6 +12,8 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -22,9 +24,12 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.http.MediaType;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import com.vidyasetu.auth.controller.AuthController;
+import com.vidyasetu.auth.controller.AuthExceptionHandler;
 import com.vidyasetu.auth.dto.ForgotPasswordRequest;
 import com.vidyasetu.auth.dto.ResetPasswordWithTokenRequest;
 import com.vidyasetu.auth.model.UserAccount;
@@ -32,6 +37,7 @@ import com.vidyasetu.auth.model.UserRole;
 import com.vidyasetu.auth.repository.PasswordResetTokenRepository;
 import com.vidyasetu.auth.repository.RefreshTokenRevocationRepository;
 import com.vidyasetu.auth.repository.UserRepository;
+import com.vidyasetu.auth.service.AuthExceptions.AccountNotFoundException;
 import com.vidyasetu.auth.service.AuthExceptions.InvalidRegistrationException;
 import com.vidyasetu.auth.service.ResendEmailService.EmailDeliveryException;
 
@@ -46,13 +52,11 @@ class PasswordResetTests {
 			"user-id", "User", "user@example.com", encoder.encode("OldPassword1"), UserRole.STUDENT);
 
 	@Test
-	void forgotPasswordHashesTokenAndDoesNotRevealMissingAccount() throws Exception {
+	void forgotPasswordHashesTokenForRegisteredAccount() throws Exception {
 		when(users.findByEmail("user@example.com")).thenReturn(Optional.of(account));
-		when(users.findByEmail("missing@example.com")).thenReturn(Optional.empty());
 		AuthController controller = new AuthController(service);
 
 		var existing = controller.forgotPassword(new ForgotPasswordRequest("USER@EXAMPLE.COM"));
-		var missing = controller.forgotPassword(new ForgotPasswordRequest("missing@example.com"));
 
 		ArgumentCaptor<String> link = ArgumentCaptor.forClass(String.class);
 		ArgumentCaptor<String> storedHash = ArgumentCaptor.forClass(String.class);
@@ -64,12 +68,11 @@ class PasswordResetTests {
 				MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.UTF_8)));
 		assertEquals(expectedHash, storedHash.getValue());
 		assertFalse(storedHash.getValue().equals(token));
-		assertEquals(existing.getStatusCode(), missing.getStatusCode());
 		assertEquals(200, existing.getStatusCode().value());
 	}
 
 	@Test
-	void deliveryFailureDoesNotRevealAccount() {
+	void deliveryFailureDoesNotChangeAcceptedResponse() {
 		when(users.findByEmail(account.email())).thenReturn(Optional.of(account));
 		doThrow(new EmailDeliveryException("test")).when(email).sendPasswordResetEmail(anyString(), anyString());
 
@@ -78,16 +81,35 @@ class PasswordResetTests {
 	}
 
 	@Test
-	void forgotPasswordQueuesBothKnownAndUnknownAddressesBeforeLookup() {
+	void forgotPasswordChecksAccountBeforeQueuingDelivery() {
 		List<Runnable> queued = new ArrayList<>();
 		AuthService asynchronous = new AuthService(users, encoder, mock(JwtService.class),
 				mock(RefreshTokenRevocationRepository.class), tokens, email, queued::add);
+		when(users.findByEmail("user@example.com")).thenReturn(Optional.of(account));
+		when(users.findByEmail("missing@example.com")).thenReturn(Optional.empty());
 
 		asynchronous.forgotPassword(new ForgotPasswordRequest("user@example.com"));
-		asynchronous.forgotPassword(new ForgotPasswordRequest("missing@example.com"));
+		assertThrows(AccountNotFoundException.class,
+				() -> asynchronous.forgotPassword(new ForgotPasswordRequest("missing@example.com")));
 
-		assertEquals(2, queued.size());
-		verifyNoInteractions(users, tokens, email);
+		assertEquals(1, queued.size());
+		verifyNoInteractions(tokens, email);
+	}
+
+	@Test
+	void forgotPasswordReturnsNotFoundForUnknownEmail() throws Exception {
+		when(users.findByEmail("missing@example.com")).thenReturn(Optional.empty());
+		var mvc = MockMvcBuilders.standaloneSetup(new AuthController(service))
+				.setControllerAdvice(new AuthExceptionHandler()).build();
+
+		var result = mvc.perform(post("/api/v1/auth/forgot-password")
+				.contentType(MediaType.APPLICATION_JSON)
+				.content("{\"email\":\"missing@example.com\"}"))
+				.andExpect(status().isNotFound())
+				.andReturn();
+
+		assertTrue(result.getResponse().getContentAsString().contains("User account was not found."));
+		verifyNoInteractions(tokens, email);
 	}
 
 	@Test

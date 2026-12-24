@@ -209,19 +209,18 @@ public class AuthService {
     }
 
     public void forgotPassword(ForgotPasswordRequest request) {
-        String email = normalizeEmail(request.email());
+        UserAccount account = userRepository.findByEmail(normalizeEmail(request.email()))
+                .orElseThrow(AccountNotFoundException::new);
         passwordResetExecutor.execute(() -> {
             try {
-                userRepository.findByEmail(email).ifPresent(account -> {
-                    byte[] tokenBytes = new byte[32];
-                    SECURE_RANDOM.nextBytes(tokenBytes);
-                    String token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
-                    passwordResetTokenRepository.insert(
-                            UUID.randomUUID().toString(), account.id(), tokenHash(token),
-                            Instant.now().getEpochSecond() + RESET_TOKEN_LIFETIME_SECONDS);
-                    resendEmailService.sendPasswordResetEmail(account.email(),
-                            "https://edvancedacademics.com/reset-password?token=" + token);
-                });
+                byte[] tokenBytes = new byte[32];
+                SECURE_RANDOM.nextBytes(tokenBytes);
+                String token = Base64.getUrlEncoder().withoutPadding().encodeToString(tokenBytes);
+                passwordResetTokenRepository.insert(
+                        UUID.randomUUID().toString(), account.id(), tokenHash(token),
+                        Instant.now().getEpochSecond() + RESET_TOKEN_LIFETIME_SECONDS);
+                resendEmailService.sendPasswordResetEmail(account.email(),
+                        "https://edvancedacademics.com/reset-password?token=" + token);
             } catch (D1ApiException | RestClientException | EmailDeliveryException exception) {
                 String reason = exception instanceof EmailDeliveryException
                         ? exception.getMessage() : exception.getClass().getSimpleName();
