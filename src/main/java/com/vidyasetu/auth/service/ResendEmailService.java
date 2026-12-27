@@ -58,7 +58,7 @@ public class ResendEmailService {
 				"from", "Edvanced Academics <support@edvancedacademics.com>",
 				"to", List.of(toEmail),
 				"subject", "Verify your email address",
-				"html", "<p>Your Vidya Setu verification code is:</p>"
+				"html", "<p>Your verification code is:</p>"
 						+ "<p style=\"font-size:24px;font-weight:bold;letter-spacing:4px\">"
 						+ code + "</p>"
 						+ "<p>This code expires in 5 minutes and can only be used once.</p>"
