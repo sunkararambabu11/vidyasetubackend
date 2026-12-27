@@ -19,6 +19,8 @@ import com.vidyasetu.auth.dto.PasswordResetRequest;
 import com.vidyasetu.auth.dto.RefreshTokenRequest;
 import com.vidyasetu.auth.dto.RegisterRequest;
 import com.vidyasetu.auth.dto.ResetPasswordWithTokenRequest;
+import com.vidyasetu.auth.dto.SignupResponse;
+import com.vidyasetu.auth.dto.SignupVerificationRequest;
 import com.vidyasetu.auth.dto.UserResponse;
 import com.vidyasetu.auth.model.UserRole;
 import com.vidyasetu.auth.service.AuthService;
@@ -38,7 +40,7 @@ public class AuthController {
 
     // Common registration API
     @PostMapping("/register")
-    public ResponseEntity<Void> register(
+    public ResponseEntity<SignupResponse> register(
             @Valid @RequestBody RegisterRequest request,
             Authentication authentication) {
 
@@ -56,12 +58,21 @@ public class AuthController {
             }
 
             authService.registerAdmin(request);
+            return ResponseEntity.ok(new SignupResponse("Account created successfully."));
 
         } else {
-            authService.register(request);
+            authService.beginRegistration(request);
         }
 
-        return ResponseEntity.ok().build();
+        return ResponseEntity.accepted().body(
+                new SignupResponse("If this email can be registered, a verification code has been sent."));
+    }
+
+    @PostMapping("/verify-registration")
+    public SignupResponse verifyRegistration(
+            @Valid @RequestBody SignupVerificationRequest request) {
+        authService.verifyRegistration(request);
+        return new SignupResponse("Account created successfully.");
     }
 
     // Common login for STUDENT, TEACHER and ADMIN

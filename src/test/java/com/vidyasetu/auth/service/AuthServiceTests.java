@@ -2,22 +2,22 @@ package com.vidyasetu.auth.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import com.vidyasetu.auth.controller.AuthController;
-import com.vidyasetu.auth.controller.AuthExceptionHandler;
 import com.vidyasetu.auth.dto.AdminPasswordChangeRequest;
 import com.vidyasetu.auth.dto.LoginRequest;
 import com.vidyasetu.auth.dto.PasswordResetRequest;
@@ -26,10 +26,10 @@ import com.vidyasetu.auth.dto.RefreshTokenRequest;
 import com.vidyasetu.auth.dto.RegisterRequest;
 import com.vidyasetu.auth.model.UserAccount;
 import com.vidyasetu.auth.model.UserRole;
+import com.vidyasetu.auth.repository.PendingRegistrationRepository;
 import com.vidyasetu.auth.repository.RefreshTokenRevocationRepository;
 import com.vidyasetu.auth.repository.PasswordResetTokenRepository;
 import com.vidyasetu.auth.repository.UserRepository;
-import com.vidyasetu.auth.service.AuthExceptions.DuplicateEmailException;
 import com.vidyasetu.auth.service.AuthExceptions.InvalidCredentialsException;
 import com.vidyasetu.auth.service.AuthExceptions.InvalidRefreshTokenException;
 import com.vidyasetu.auth.service.AuthExceptions.InvalidRegistrationException;
@@ -41,32 +41,16 @@ class AuthServiceTests {
 			new InMemoryRefreshTokenRevocationRepository();
 	private final BCryptPasswordEncoder passwordEncoder = new BCryptPasswordEncoder(4);
 	private final JwtService jwtService = new JwtService(JWT_SECRET, 3600, 2592000);
-	private final AuthService authService = new AuthService(repository, passwordEncoder, jwtService, revocations,
+	private final AuthService authService = new AuthService(repository, mock(PendingRegistrationRepository.class),
+			passwordEncoder, jwtService, revocations,
 			mock(PasswordResetTokenRepository.class), mock(ResendEmailService.class), Runnable::run);
-
-	@Test
-	void registerNormalizesEmailAndStoresOnlyPasswordHash() {
-		var response = authService.register(new RegisterRequest(
-				" Ravi Kumar ",
-				"RAVI@GMAIL.COM",
-				"Ravi@12345",
-				"Ravi@12345",
-				UserRole.STUDENT));
-
-		UserAccount savedUser = repository.findByEmail(response.email()).orElseThrow();
-		assertEquals("ravi@gmail.com", response.email());
-		assertEquals("Ravi Kumar", response.fullName());
-		assertFalse(savedUser.passwordHash().equals("Ravi@12345"));
-		assertTrue(passwordEncoder.matches("Ravi@12345", savedUser.passwordHash()));
-		assertEquals(UserRole.STUDENT, response.role());
-	}
 
 	@Test
 	void registerRejectsPasswordConfirmationMismatch() {
 		RegisterRequest request = new RegisterRequest(
 				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "different", UserRole.STUDENT);
 
-		assertThrows(InvalidRegistrationException.class, () -> authService.register(request));
+		assertThrows(InvalidRegistrationException.class, () -> authService.beginRegistration(request));
 		assertTrue(repository.users.isEmpty());
 	}
 
@@ -75,41 +59,28 @@ class AuthServiceTests {
 		RegisterRequest request = new RegisterRequest(
 				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.ADMIN);
 
-		assertThrows(InvalidRegistrationException.class, () -> authService.register(request));
+		assertThrows(InvalidRegistrationException.class, () -> authService.beginRegistration(request));
 		assertTrue(repository.users.isEmpty());
-	}
-
-	@Test
-	void registerRejectsDuplicateEmail() {
-		RegisterRequest request = new RegisterRequest(
-				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.TEACHER);
-		authService.register(request);
-
-		assertThrows(DuplicateEmailException.class, () -> authService.register(request));
-		assertEquals(1, repository.users.size());
 	}
 
 	@Test
 	void publicRegistrationDoesNotRevealDuplicateEmails() {
 		AuthController controller = new AuthController(authService);
-		AuthExceptionHandler exceptionHandler = new AuthExceptionHandler();
 		RegisterRequest request = new RegisterRequest(
 				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.STUDENT);
 
 		var successfulResponse = controller.register(request, null);
-		var duplicate = assertThrows(DuplicateEmailException.class,
-				() -> controller.register(request, null));
-		var duplicateResponse = exceptionHandler.handleDuplicateEmail(duplicate);
+		createUser(request);
+		var duplicateResponse = controller.register(request, null);
 
 		assertEquals(successfulResponse.getStatusCode(), duplicateResponse.getStatusCode());
-		assertEquals(200, successfulResponse.getStatusCode().value());
-		assertNull(successfulResponse.getBody());
-		assertNull(duplicateResponse.getBody());
+		assertEquals(202, successfulResponse.getStatusCode().value());
+		assertEquals(successfulResponse.getBody(), duplicateResponse.getBody());
 	}
 
 	@Test
 	void loginReturnsJwtAndRejectsIncorrectPassword() {
-		authService.register(new RegisterRequest(
+		createUser(new RegisterRequest(
 				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.TEACHER));
 
 		var loginResponse = authService.login(new LoginRequest("ravi@gmail.com", "Ravi@12345"));
@@ -139,7 +110,7 @@ class AuthServiceTests {
 
 	@Test
 	void refreshIssuesNewTokensAndRejectsAccessTokens() {
-		authService.register(new RegisterRequest(
+		createUser(new RegisterRequest(
 				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.STUDENT));
 		var loginResponse = authService.login(new LoginRequest("ravi@gmail.com", "Ravi@12345"));
 
@@ -154,7 +125,7 @@ class AuthServiceTests {
 
 	@Test
 	void logoutRevokesRefreshTokenAndIsIdempotent() {
-		authService.register(new RegisterRequest(
+		createUser(new RegisterRequest(
 				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.STUDENT));
 		var loginResponse = authService.login(new LoginRequest("ravi@gmail.com", "Ravi@12345"));
 		var request = new RefreshTokenRequest(loginResponse.refreshToken());
@@ -167,7 +138,7 @@ class AuthServiceTests {
 
 	@Test
 	void logoutRejectsAccessTokens() {
-		authService.register(new RegisterRequest(
+		createUser(new RegisterRequest(
 				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.STUDENT));
 		var loginResponse = authService.login(new LoginRequest("ravi@gmail.com", "Ravi@12345"));
 
@@ -177,7 +148,7 @@ class AuthServiceTests {
 
 	@Test
 	void profileReturnsAccountAndResetPasswordChangesCredential() {
-		var user = authService.register(new RegisterRequest(
+		var user = createUser(new RegisterRequest(
 				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.STUDENT));
 
 		assertEquals(user, authService.profile(user.id()));
@@ -191,7 +162,7 @@ class AuthServiceTests {
 
 	@Test
 	void passwordChangesInvalidateOldRefreshTokensAndAllowNewSessions() {
-		var user = authService.register(new RegisterRequest(
+		var user = createUser(new RegisterRequest(
 				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.STUDENT));
 		var old = authService.login(new LoginRequest(user.email(), "Ravi@12345"));
 		authService.resetPassword(user.id(),
@@ -205,7 +176,7 @@ class AuthServiceTests {
 
 	@Test
 	void adminPasswordChangeInvalidatesOldRefreshTokens() {
-		var user = authService.register(new RegisterRequest(
+		var user = createUser(new RegisterRequest(
 				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.STUDENT));
 		var old = authService.login(new LoginRequest(user.email(), "Ravi@12345"));
 		authService.changePasswordByAdmin(new AdminPasswordChangeRequest(
@@ -217,7 +188,7 @@ class AuthServiceTests {
 
 	@Test
 	void resetPasswordRequiresCurrentPasswordAndMatchingConfirmation() {
-		var user = authService.register(new RegisterRequest(
+		var user = createUser(new RegisterRequest(
 				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.STUDENT));
 
 		assertThrows(InvalidCredentialsException.class, () -> authService.resetPassword(user.id(),
@@ -230,7 +201,7 @@ class AuthServiceTests {
 
 	@Test
 	void publicResetPasswordByEmailChangesCredentialBeforeLogin() {
-		authService.register(new RegisterRequest(
+		createUser(new RegisterRequest(
 				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.STUDENT));
 
 		authService.resetPasswordByEmail(new PublicPasswordResetRequest(
@@ -247,7 +218,7 @@ class AuthServiceTests {
 
 	@Test
 	void publicResetPasswordValidatesConfirmationAndSamePassword() {
-		var user = authService.register(new RegisterRequest(
+		var user = createUser(new RegisterRequest(
 				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.STUDENT));
 
 		assertThrows(InvalidRegistrationException.class,
@@ -271,7 +242,7 @@ class AuthServiceTests {
 		assertTrue(passwordEncoder.matches(
 				"AdminNew@123", repository.findById("admin-id").orElseThrow().passwordHash()));
 
-		var student = authService.register(new RegisterRequest(
+		var student = createUser(new RegisterRequest(
 				"Ravi Kumar", "ravi@gmail.com", "Ravi@12345", "Ravi@12345", UserRole.STUDENT));
 		authService.changePasswordByAdmin(new AdminPasswordChangeRequest(
 				null, student.id(), null, "UserNew@123", "UserNew@123"));
@@ -292,6 +263,17 @@ class AuthServiceTests {
 		assertThrows(InvalidRegistrationException.class, () -> authService.changePasswordByAdmin(
 				new AdminPasswordChangeRequest(
 						"ravi@gmail.com", "student-id", null, "NewPass@123", "different")));
+	}
+
+	private UserAccount createUser(RegisterRequest request) {
+		UserAccount account = new UserAccount(
+				UUID.randomUUID().toString(),
+				request.fullName().trim(),
+				request.email().trim().toLowerCase(Locale.ROOT),
+				passwordEncoder.encode(request.password()),
+				request.role());
+		assertTrue(repository.insert(account));
+		return account;
 	}
 
 	private static class InMemoryUserRepository implements UserRepository {

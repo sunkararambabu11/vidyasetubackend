@@ -67,7 +67,8 @@ public class SecurityConfiguration {
 						.requestMatchers("/api/v1/teachers/**").hasRole("STUDENT")
 						.requestMatchers("/api/v1/announcements/**")
 								.hasAnyRole("ADMIN", "STUDENT", "TEACHER")
-						.requestMatchers("/", "/api/v1/auth/register", "/api/v1/auth/login",
+						.requestMatchers("/", "/api/v1/auth/register", "/api/v1/auth/verify-registration",
+								"/api/v1/auth/login",
 								"/api/v1/auth/refresh", "/api/v1/auth/logout",
 								"/api/v1/auth/forgot-password", "/api/v1/auth/reset-password-token")
 						.permitAll()

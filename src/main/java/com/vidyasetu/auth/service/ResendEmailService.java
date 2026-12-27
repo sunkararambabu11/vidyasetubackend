@@ -49,6 +49,33 @@ public class ResendEmailService {
 			throw new EmailDeliveryException("Password reset email delivery failed.", exception);
 		}
 	}
+
+	public void sendSignupVerificationCode(String toEmail, String code) {
+		if (apiKey.isBlank()) {
+			throw new EmailDeliveryException("RESEND_API_KEY is not configured.");
+		}
+		Map<String, Object> body = Map.of(
+				"from", "Edvanced Academics <support@edvancedacademics.com>",
+				"to", List.of(toEmail),
+				"subject", "Verify your email address",
+				"html", "<p>Your Vidya Setu verification code is:</p>"
+						+ "<p style=\"font-size:24px;font-weight:bold;letter-spacing:4px\">"
+						+ code + "</p>"
+						+ "<p>This code expires in 5 minutes and can only be used once.</p>"
+						+ "<p>If you did not attempt to create an account, ignore this email.</p>");
+		try {
+			restClient.post()
+					.uri("/emails")
+					.headers(headers -> headers.setBearerAuth(apiKey))
+					.contentType(MediaType.APPLICATION_JSON)
+					.body(body)
+					.retrieve()
+					.toBodilessEntity();
+		} catch (RestClientException exception) {
+			throw new EmailDeliveryException("Signup verification email delivery failed.", exception);
+		}
+	}
+
 	public static class EmailDeliveryException extends RuntimeException {
 		public EmailDeliveryException(String message) {
 			super(message);

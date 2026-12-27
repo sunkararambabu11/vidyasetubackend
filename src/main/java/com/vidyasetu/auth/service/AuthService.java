@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Executor;
 
@@ -28,9 +29,11 @@ import com.vidyasetu.auth.dto.PublicPasswordResetRequest;
 import com.vidyasetu.auth.dto.RefreshTokenRequest;
 import com.vidyasetu.auth.dto.RegisterRequest;
 import com.vidyasetu.auth.dto.ResetPasswordWithTokenRequest;
+import com.vidyasetu.auth.dto.SignupVerificationRequest;
 import com.vidyasetu.auth.dto.UserResponse;
 import com.vidyasetu.auth.model.UserAccount;
 import com.vidyasetu.auth.model.UserRole;
+import com.vidyasetu.auth.repository.PendingRegistrationRepository;
 import com.vidyasetu.auth.repository.RefreshTokenRevocationRepository;
 import com.vidyasetu.auth.repository.PasswordResetTokenRepository;
 import com.vidyasetu.auth.repository.UserRepository;
@@ -47,8 +50,11 @@ public class AuthService {
     private static final Logger log = LoggerFactory.getLogger(AuthService.class);
     private static final SecureRandom SECURE_RANDOM = new SecureRandom();
     private static final long RESET_TOKEN_LIFETIME_SECONDS = 300;
+    private static final long SIGNUP_CODE_LIFETIME_SECONDS = 300;
+    private static final int SIGNUP_CODE_MAX_ATTEMPTS = 5;
 
     private final UserRepository userRepository;
+    private final PendingRegistrationRepository pendingRegistrationRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final RefreshTokenRevocationRepository refreshTokenRevocationRepository;
@@ -58,6 +64,7 @@ public class AuthService {
 
     public AuthService(
             UserRepository userRepository,
+            PendingRegistrationRepository pendingRegistrationRepository,
             PasswordEncoder passwordEncoder,
             JwtService jwtService,
             RefreshTokenRevocationRepository refreshTokenRevocationRepository,
@@ -66,6 +73,7 @@ public class AuthService {
             @Qualifier("passwordResetExecutor") Executor passwordResetExecutor) {
 
         this.userRepository = userRepository;
+        this.pendingRegistrationRepository = pendingRegistrationRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.refreshTokenRevocationRepository = refreshTokenRevocationRepository;
@@ -74,20 +82,50 @@ public class AuthService {
         this.passwordResetExecutor = passwordResetExecutor;
     }
 
-    // Public registration: STUDENT and TEACHER only
-    public UserResponse register(RegisterRequest request) {
-
+    public void beginRegistration(RegisterRequest request) {
         if (request.role() == UserRole.ADMIN) {
             throw new InvalidRegistrationException(
                     "ADMIN registration requires administrator authorization.");
         }
 
-        return createAccount(
-                request.fullName(),
-                request.email(),
-                request.password(),
-                request.confirmPassword(),
-                request.role());
+        validatePassword(request.password(), request.confirmPassword());
+        String email = normalizeEmail(request.email());
+        if (userRepository.findByEmail(email).isPresent()) {
+            return;
+        }
+
+        String code = String.format(Locale.ROOT, "%06d", SECURE_RANDOM.nextInt(1_000_000));
+        pendingRegistrationRepository.save(
+                UUID.randomUUID().toString(),
+                request.fullName().trim(),
+                email,
+                passwordEncoder.encode(request.password()),
+                request.role(),
+                passwordEncoder.encode(code),
+                Instant.now().getEpochSecond() + SIGNUP_CODE_LIFETIME_SECONDS);
+        resendEmailService.sendSignupVerificationCode(email, code);
+    }
+
+    public void verifyRegistration(SignupVerificationRequest request) {
+        String email = normalizeEmail(request.email());
+        long now = Instant.now().getEpochSecond();
+        Optional<String> codeHash = pendingRegistrationRepository.findCodeHash(
+                email, now, SIGNUP_CODE_MAX_ATTEMPTS);
+        if (codeHash.isEmpty()) {
+            throw new InvalidRegistrationException("Verification code is invalid or expired.");
+        }
+        if (!passwordEncoder.matches(request.code(), codeHash.get())) {
+            pendingRegistrationRepository.recordInvalidAttempt(
+                    email, now, SIGNUP_CODE_MAX_ATTEMPTS);
+            throw new InvalidRegistrationException("Verification code is invalid or expired.");
+        }
+        if (!pendingRegistrationRepository.createAccountAndConsume(
+                email,
+                codeHash.get(),
+                now,
+                SIGNUP_CODE_MAX_ATTEMPTS)) {
+            throw new InvalidRegistrationException("Verification code is invalid or expired.");
+        }
     }
 
     // ADMIN registration: called only after ADMIN authorization

@@ -21,6 +21,7 @@ import com.vidyasetu.auth.service.AuthExceptions.DuplicateEmailException;
 import com.vidyasetu.auth.service.AuthExceptions.InvalidCredentialsException;
 import com.vidyasetu.auth.service.AuthExceptions.InvalidRefreshTokenException;
 import com.vidyasetu.auth.service.AuthExceptions.InvalidRegistrationException;
+import com.vidyasetu.auth.service.ResendEmailService.EmailDeliveryException;
 import com.vidyasetu.cloudflare.D1ApiException;
 
 @RestControllerAdvice
@@ -79,5 +80,11 @@ public class AuthExceptionHandler {
 	@ResponseStatus(HttpStatus.BAD_GATEWAY)
 	public ApiErrorResponse handleDatabaseFailure() {
 		return new ApiErrorResponse("The account database is currently unavailable.");
+	}
+
+	@ExceptionHandler(EmailDeliveryException.class)
+	@ResponseStatus(HttpStatus.BAD_GATEWAY)
+	public ApiErrorResponse handleEmailDeliveryFailure() {
+		return new ApiErrorResponse("The verification email could not be sent. Please try again.");
 	}
 }

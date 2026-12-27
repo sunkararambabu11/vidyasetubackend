@@ -34,6 +34,7 @@ import com.vidyasetu.auth.dto.ForgotPasswordRequest;
 import com.vidyasetu.auth.dto.ResetPasswordWithTokenRequest;
 import com.vidyasetu.auth.model.UserAccount;
 import com.vidyasetu.auth.model.UserRole;
+import com.vidyasetu.auth.repository.PendingRegistrationRepository;
 import com.vidyasetu.auth.repository.PasswordResetTokenRepository;
 import com.vidyasetu.auth.repository.RefreshTokenRevocationRepository;
 import com.vidyasetu.auth.repository.UserRepository;
@@ -45,7 +46,8 @@ class PasswordResetTests {
 	private final PasswordResetTokenRepository tokens = mock(PasswordResetTokenRepository.class);
 	private final ResendEmailService email = mock(ResendEmailService.class);
 	private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder(4);
-	private final AuthService service = new AuthService(users, encoder, mock(JwtService.class),
+	private final AuthService service = new AuthService(users, mock(PendingRegistrationRepository.class),
+			encoder, mock(JwtService.class),
 			mock(RefreshTokenRevocationRepository.class), tokens, email, Runnable::run);
 	private final UserAccount account = new UserAccount(
 			"user-id", "User", "user@example.com", encoder.encode("OldPassword1"), UserRole.STUDENT);
@@ -82,7 +84,8 @@ class PasswordResetTests {
 	@Test
 	void forgotPasswordQueuesBothAddressesBeforeLookingUpAccounts() {
 		List<Runnable> queued = new ArrayList<>();
-		AuthService asynchronous = new AuthService(users, encoder, mock(JwtService.class),
+		AuthService asynchronous = new AuthService(users, mock(PendingRegistrationRepository.class),
+				encoder, mock(JwtService.class),
 				mock(RefreshTokenRevocationRepository.class), tokens, email, queued::add);
 		when(users.findByEmail("user@example.com")).thenReturn(Optional.of(account));
 		when(users.findByEmail("missing@example.com")).thenReturn(Optional.empty());
