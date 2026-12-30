@@ -3,6 +3,7 @@ package com.vidyasetu.teacher.service;
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import org.springframework.stereotype.Service;
@@ -94,9 +95,16 @@ public class TeacherProfileService {
 		}
 		Set<String> areaPairs = new HashSet<>();
 		for (TeacherProfileRequest.TeachingArea area : request.teachingExpertise().areas()) {
-			String pair = area.categoryId().trim() + "\u0000" + area.subcategoryId().trim();
-			if (!areaPairs.add(pair)) {
-				throw new InvalidStudentProfileException("Teaching expertise must not contain duplicate areas.");
+			List<String> subcategoryIds = area.subcategoryIds();
+			if (subcategoryIds == null || subcategoryIds.isEmpty()) {
+				subcategoryIds = java.util.List.of(area.subcategoryId());
+			}
+			for (String subcategoryId : subcategoryIds) {
+				String pair = area.categoryId().trim() + "\u0000" + subcategoryId.trim();
+				if (!areaPairs.add(pair)) {
+					throw new InvalidStudentProfileException(
+							"Teaching expertise must not contain duplicate category and subcategory pairs.");
+				}
 			}
 		}
 	}

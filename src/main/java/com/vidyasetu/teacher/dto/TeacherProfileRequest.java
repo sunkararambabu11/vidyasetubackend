@@ -44,7 +44,37 @@ public record TeacherProfileRequest(
 			@NotNull @Min(0) @Max(60) Integer experienceYears,
 			@Size(max = 9) List<@NotBlank @Size(max = 40) String> classGrades,
 			@Size(max = 30) List<@NotBlank @Size(max = 120) String> degreeCourses,
-			@Size(max = 50) List<@NotBlank @Size(max = 120) String> degreeBranches) {
+			@Size(max = 50) List<@NotBlank @Size(max = 120) String> degreeBranches,
+			@Size(max = 50) List<@NotBlank @Size(max = 120) String> subcategoryIds,
+			String categoryName,
+			String subcategoryName,
+			@Size(max = 50) List<String> subcategoryNames) {
+		public TeachingArea(
+				String categoryId,
+				String subcategoryId,
+				String description,
+				Integer experienceYears,
+				List<String> classGrades,
+				List<String> degreeCourses,
+				List<String> degreeBranches) {
+			this(categoryId, subcategoryId, description, experienceYears, classGrades, degreeCourses,
+					degreeBranches,
+					subcategoryId == null ? List.of() : List.of(subcategoryId),
+					null, null, List.of());
+		}
+
+		public TeachingArea(
+				String categoryId,
+				String subcategoryId,
+				String description,
+				Integer experienceYears,
+				List<String> classGrades,
+				List<String> degreeCourses,
+				List<String> degreeBranches,
+				List<String> subcategoryIds) {
+			this(categoryId, subcategoryId, description, experienceYears, classGrades, degreeCourses,
+					degreeBranches, subcategoryIds, null, null, List.of());
+		}
 	}
 
 	public record Availability(

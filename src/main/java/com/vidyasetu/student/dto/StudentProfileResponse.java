@@ -39,7 +39,38 @@ public record StudentProfileResponse(
 			String description,
 			String preferredLearningMode,
 			List<String> jobPreparationInterests,
-			List<String> sportsAndActivities) {
+			List<String> sportsAndActivities,
+			List<StudentProfileRequest.LearningArea> areas,
+			String categoryName,
+			String subcategoryName) {
+
+		public LearningNeeds(
+				String categoryId,
+				String subcategoryId,
+				String description,
+				String preferredLearningMode,
+				List<String> jobPreparationInterests,
+				List<String> sportsAndActivities) {
+			this(categoryId, subcategoryId, description, preferredLearningMode, jobPreparationInterests,
+					sportsAndActivities,
+					categoryId == null || subcategoryId == null ? List.of()
+							: List.of(new StudentProfileRequest.LearningArea(
+									categoryId, List.of(subcategoryId))),
+					null,
+					null);
+		}
+
+		public LearningNeeds(
+				String categoryId,
+				String subcategoryId,
+				String description,
+				String preferredLearningMode,
+				List<String> jobPreparationInterests,
+				List<String> sportsAndActivities,
+				List<StudentProfileRequest.LearningArea> areas) {
+			this(categoryId, subcategoryId, description, preferredLearningMode, jobPreparationInterests,
+					sportsAndActivities, areas, null, null);
+		}
 	}
 
 	public record Availability(

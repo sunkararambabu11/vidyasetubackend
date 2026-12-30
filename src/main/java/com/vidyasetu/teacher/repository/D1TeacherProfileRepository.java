@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 
 import com.vidyasetu.cloudflare.CloudflareD1Client;
 import com.vidyasetu.cloudflare.D1BatchStatement;
+import com.vidyasetu.catalog.repository.CatalogRepository;
 import com.vidyasetu.teacher.dto.TeacherProfileRequest;
 import com.vidyasetu.teacher.dto.TeacherProfileResponse;
 
@@ -37,10 +38,15 @@ public class D1TeacherProfileRepository implements TeacherProfileRepository {
 
 	private final CloudflareD1Client d1Client;
 	private final ObjectMapper objectMapper;
+	private final CatalogRepository catalogRepository;
 
-	public D1TeacherProfileRepository(CloudflareD1Client d1Client, ObjectMapper objectMapper) {
+	public D1TeacherProfileRepository(
+			CloudflareD1Client d1Client,
+			ObjectMapper objectMapper,
+			CatalogRepository catalogRepository) {
 		this.d1Client = d1Client;
 		this.objectMapper = objectMapper;
+		this.catalogRepository = catalogRepository;
 	}
 
 	@Override
@@ -59,17 +65,25 @@ public class D1TeacherProfileRepository implements TeacherProfileRepository {
 				"SELECT 1 AS selected FROM categories c JOIN subcategories s ON s.category_id = c.id"
 						+ " WHERE c.is_active = 1 AND s.is_active = 1 AND (");
 		List<Object> params = new ArrayList<>();
-		for (int index = 0; index < areas.size(); index++) {
-			if (index > 0) {
-				sql.append(" OR ");
+		int pairIndex = 0;
+		for (TeacherProfileRequest.TeachingArea area : areas) {
+			List<String> subcategoryIds = area.subcategoryIds();
+			if (subcategoryIds == null || subcategoryIds.isEmpty()) {
+				subcategoryIds = List.of(area.subcategoryId());
 			}
-			sql.append("(c.id = ? AND s.id = ?)");
-			params.add(areas.get(index).categoryId().trim());
-			params.add(areas.get(index).subcategoryId().trim());
+			for (String subcategoryId : subcategoryIds) {
+				if (pairIndex > 0) {
+					sql.append(" OR ");
+				}
+				sql.append("(c.id = ? AND s.id = ?)");
+				params.add(area.categoryId().trim());
+				params.add(subcategoryId.trim());
+				pairIndex++;
+			}
 		}
 		sql.append(')');
 
-		return d1Client.queryRows(sql.toString(), params).size() == areas.size();
+		return pairIndex > 0 && d1Client.queryRows(sql.toString(), params).size() == pairIndex;
 	}
 
 	@Override
@@ -168,6 +182,13 @@ public class D1TeacherProfileRepository implements TeacherProfileRepository {
 		} catch (RuntimeException exception) {
 			throw new IllegalStateException("Could not read the stored teacher profile.", exception);
 		}
+		List<TeacherProfileRequest.TeachingArea> enrichedAreas = request.teachingExpertise().areas().stream()
+				.map(this::enrichTeachingArea)
+				.toList();
+		TeacherProfileRequest.TeachingExpertise teachingExpertise =
+				new TeacherProfileRequest.TeachingExpertise(
+						enrichedAreas,
+						request.teachingExpertise().teachingMode());
 		return new TeacherProfileResponse(
 				text(row, "profile_id"),
 				text(row, "profile_status"),
@@ -175,8 +196,37 @@ public class D1TeacherProfileRepository implements TeacherProfileRepository {
 				nullableText(row, "rejection_reason"),
 				request.personalDetails(),
 				request.educationDetails(),
-				request.teachingExpertise(),
+				teachingExpertise,
 				request.availability());
+	}
+
+	private TeacherProfileRequest.TeachingArea enrichTeachingArea(
+			TeacherProfileRequest.TeachingArea area) {
+		List<String> subcategoryIds = area.subcategoryIds();
+		if (subcategoryIds == null || subcategoryIds.isEmpty()) {
+			subcategoryIds = List.of(area.subcategoryId());
+		}
+		String categoryName = catalogRepository.findCategoryById(area.categoryId())
+				.map(category -> category.name())
+				.orElse(null);
+		List<String> subcategoryNames = subcategoryIds.stream()
+				.map(id -> catalogRepository.findSubcategoryById(id)
+						.map(subcategory -> subcategory.name())
+						.orElse(null))
+				.toList();
+		String subcategoryName = subcategoryNames.isEmpty() ? null : subcategoryNames.get(0);
+		return new TeacherProfileRequest.TeachingArea(
+				area.categoryId(),
+				area.subcategoryId(),
+				area.description(),
+				area.experienceYears(),
+				area.classGrades(),
+				area.degreeCourses(),
+				area.degreeBranches(),
+				subcategoryIds,
+				categoryName,
+				subcategoryName,
+				subcategoryNames);
 	}
 
 	private String writeJson(TeacherProfileRequest request) {

@@ -2,6 +2,9 @@ package com.vidyasetu.student.service;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeParseException;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 
 import org.springframework.stereotype.Service;
 
@@ -24,9 +27,7 @@ public class StudentProfileService {
 
 	public StudentProfileResponse create(String userId, StudentProfileRequest request) {
 		validateProfile(request);
-		if (!studentProfileRepository.isActiveCategorySubcategory(
-				request.learningNeeds().categoryId(),
-				request.learningNeeds().subcategoryId())) {
+		if (!validateLearningAreas(request)) {
 			throw new InvalidStudentProfileException(
 					"Selected subcategory must belong to an active category and both must be active.");
 		}
@@ -48,9 +49,7 @@ public class StudentProfileService {
 					"Student profile changed since it was loaded; retrieve the latest version and retry.");
 		}
 		validateProfile(request.profile());
-		if (!studentProfileRepository.isActiveCategorySubcategory(
-				request.profile().learningNeeds().categoryId(),
-				request.profile().learningNeeds().subcategoryId())) {
+		if (!validateLearningAreas(request.profile())) {
 			throw new InvalidStudentProfileException(
 					"Selected subcategory must belong to an active category and both must be active.");
 		}
@@ -95,6 +94,36 @@ public class StudentProfileService {
 		if (!startTime.isBefore(endTime)) {
 			throw new InvalidStudentProfileException("startTime must be earlier than endTime.");
 		}
+	}
+
+	private boolean validateLearningAreas(StudentProfileRequest request) {
+		StudentProfileRequest.LearningNeeds learning = request.learningNeeds();
+		List<StudentProfileRequest.LearningArea> areas = learning.areas();
+		if (areas == null || areas.isEmpty()) {
+			areas = List.of(new StudentProfileRequest.LearningArea(
+					learning.categoryId(), List.of(learning.subcategoryId())));
+		}
+
+		Set<String> seenPairs = new HashSet<>();
+		for (StudentProfileRequest.LearningArea area : areas) {
+			if (area.categoryId() == null || area.categoryId().isBlank()
+					|| area.subcategoryIds() == null || area.subcategoryIds().isEmpty()) {
+				throw new InvalidStudentProfileException(
+						"Each learning area must contain a categoryId and at least one subcategoryId.");
+			}
+			for (String subcategoryId : area.subcategoryIds()) {
+				String pair = area.categoryId().trim() + "\u0000" + subcategoryId.trim();
+				if (!seenPairs.add(pair)) {
+					throw new InvalidStudentProfileException(
+							"Learning needs must not contain duplicate category and subcategory pairs.");
+				}
+				if (!studentProfileRepository.isActiveCategorySubcategory(
+						area.categoryId(), subcategoryId)) {
+					return false;
+				}
+			}
+		}
+		return true;
 	}
 
 	private LocalTime parseTime(String value, String field) {

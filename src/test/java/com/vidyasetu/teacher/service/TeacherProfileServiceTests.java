@@ -66,6 +66,27 @@ class TeacherProfileServiceTests {
 		assertThrows(InvalidStudentProfileException.class, () -> service.create("teacher-id", invalid));
 	}
 
+	@Test
+	void acceptsMultipleCategoriesAndSubjects() {
+		TeacherProfileRequest valid = validRequest();
+		TeachingArea schoolArea = new TeachingArea(
+				"1", "math-id", "Math and Science tutoring", 5,
+				List.of("Class 8"), List.of(), List.of(), List.of("math-id", "science-id"));
+		TeachingArea competitiveArea = new TeachingArea(
+				"2", "exam-id", "Exam preparation", 3,
+				List.of(), List.of("JEE"), List.of(), List.of("exam-id"));
+		TeacherProfileRequest multiArea = new TeacherProfileRequest(
+				valid.personalDetails(),
+				valid.educationDetails(),
+				new TeachingExpertise(List.of(schoolArea, competitiveArea), "ONLINE"),
+				valid.availability());
+
+		TeacherProfileResponse created = service.create("teacher-id", multiArea);
+
+		assertEquals("DRAFT", created.profileStatus());
+		assertEquals(2, created.teachingExpertise().areas().size());
+	}
+
 	private TeacherProfileRequest validRequest() {
 		return new TeacherProfileRequest(
 				new PersonalDetails(

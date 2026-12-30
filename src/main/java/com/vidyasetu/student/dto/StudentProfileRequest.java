@@ -43,12 +43,39 @@ public record StudentProfileRequest(
 	}
 
 	public record LearningNeeds(
-			@NotBlank String categoryId,
-			@NotBlank String subcategoryId,
+			String categoryId,
+			String subcategoryId,
 			@NotBlank @Size(max = 5000) String description,
 			@NotBlank @Size(max = 80) String preferredLearningMode,
 			@Size(max = 20) List<@NotBlank @Size(max = 120) String> jobPreparationInterests,
-			@Size(max = 30) List<@NotBlank @Size(max = 120) String> sportsAndActivities) {
+			@Size(max = 30) List<@NotBlank @Size(max = 120) String> sportsAndActivities,
+			@Size(max = 30) List<@Valid LearningArea> areas) {
+
+		public LearningNeeds(
+				String categoryId,
+				String subcategoryId,
+				String description,
+				String preferredLearningMode,
+				List<String> jobPreparationInterests,
+				List<String> sportsAndActivities) {
+			this(categoryId, subcategoryId, description, preferredLearningMode, jobPreparationInterests,
+					sportsAndActivities,
+					categoryId == null || subcategoryId == null ? List.of()
+							: List.of(new LearningArea(categoryId, List.of(subcategoryId))));
+		}
+	}
+
+	public record LearningArea(
+			@NotBlank String categoryId,
+			@NotEmpty @Size(max = 50) List<@NotBlank @Size(max = 120) String> subcategoryIds,
+			String categoryName,
+			String subcategoryName,
+			@Size(max = 50) List<String> subcategoryNames) {
+		public LearningArea(
+				String categoryId,
+				List<String> subcategoryIds) {
+			this(categoryId, subcategoryIds, null, null, List.of());
+		}
 	}
 
 	public record Availability(

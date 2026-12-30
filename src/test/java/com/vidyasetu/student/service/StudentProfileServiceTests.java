@@ -86,6 +86,28 @@ class StudentProfileServiceTests {
 				() -> service.update("student-id", new StudentProfileUpdateRequest(1, validRequest())));
 	}
 
+	@Test
+	void acceptsMultipleCategoriesAndSubjects() {
+		StudentProfileRequest request = validRequest();
+		StudentProfileRequest.LearningNeeds learningNeeds = new StudentProfileRequest.LearningNeeds(
+				null,
+				null,
+				"Multi-subject coaching",
+				"ONLINE",
+				List.of(),
+				List.of(),
+				List.of(
+						new StudentProfileRequest.LearningArea("school-id", List.of("class-10-id", "science-id")),
+						new StudentProfileRequest.LearningArea("competitive-id", List.of("exam-id"))));
+		StudentProfileRequest multiArea = new StudentProfileRequest(
+				request.personalDetails(), request.educationDetails(), learningNeeds, request.availability());
+
+		StudentProfileResponse created = service.create("student-id", multiArea);
+
+		assertEquals("DRAFT", created.profileStatus());
+		assertEquals(2, created.learningNeeds().areas().size());
+	}
+
 	private StudentProfileRequest validRequest() {
 		return new StudentProfileRequest(
 				new PersonalDetails(
@@ -172,7 +194,8 @@ class StudentProfileServiceTests {
 							request.learningNeeds().description(),
 							request.learningNeeds().preferredLearningMode(),
 							request.learningNeeds().jobPreparationInterests(),
-							request.learningNeeds().sportsAndActivities()),
+							request.learningNeeds().sportsAndActivities(),
+							request.learningNeeds().areas()),
 					new StudentProfileResponse.Availability(
 							request.availability().preferredDays(),
 							request.availability().preferredSession(),

@@ -39,14 +39,16 @@ BEFORE INSERT ON teacher_profile_revisions
 WHEN EXISTS (
     SELECT 1
     FROM json_each(json_extract(NEW.profile_json, '$.teachingExpertise.areas')) area
+    JOIN json_each(CASE
+        WHEN json_type(area.value, '$.subcategoryIds') = 'array'
+        THEN json_extract(area.value, '$.subcategoryIds')
+        ELSE json_array(json_extract(area.value, '$.subcategoryId'))
+    END) subject
     WHERE NOT EXISTS (
-        SELECT 1
-        FROM categories c
-        JOIN subcategories s ON s.category_id = c.id
+        SELECT 1 FROM categories c JOIN subcategories s ON s.category_id = c.id
         WHERE c.id = json_extract(area.value, '$.categoryId')
-          AND s.id = json_extract(area.value, '$.subcategoryId')
-          AND c.is_active = 1
-          AND s.is_active = 1
+          AND s.id = subject.value
+          AND c.is_active = 1 AND s.is_active = 1
     )
 )
 BEGIN
@@ -58,14 +60,16 @@ BEFORE UPDATE OF profile_json ON teacher_profile_revisions
 WHEN EXISTS (
     SELECT 1
     FROM json_each(json_extract(NEW.profile_json, '$.teachingExpertise.areas')) area
+    JOIN json_each(CASE
+        WHEN json_type(area.value, '$.subcategoryIds') = 'array'
+        THEN json_extract(area.value, '$.subcategoryIds')
+        ELSE json_array(json_extract(area.value, '$.subcategoryId'))
+    END) subject
     WHERE NOT EXISTS (
-        SELECT 1
-        FROM categories c
-        JOIN subcategories s ON s.category_id = c.id
+        SELECT 1 FROM categories c JOIN subcategories s ON s.category_id = c.id
         WHERE c.id = json_extract(area.value, '$.categoryId')
-          AND s.id = json_extract(area.value, '$.subcategoryId')
-          AND c.is_active = 1
-          AND s.is_active = 1
+          AND s.id = subject.value
+          AND c.is_active = 1 AND s.is_active = 1
     )
 )
 BEGIN

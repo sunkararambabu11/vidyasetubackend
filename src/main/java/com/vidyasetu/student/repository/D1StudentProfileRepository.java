@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 
 import com.vidyasetu.cloudflare.CloudflareD1Client;
 import com.vidyasetu.cloudflare.D1BatchStatement;
+import com.vidyasetu.catalog.repository.CatalogRepository;
 import com.vidyasetu.student.dto.StudentProfileRequest;
 import com.vidyasetu.student.dto.StudentProfileResponse;
 import com.vidyasetu.student.dto.StudentProfileResponse.Availability;
@@ -29,6 +30,7 @@ public class D1StudentProfileRepository implements StudentProfileRepository {
 			       r.education_category, r.education_level, r.class_grade, r.degree, r.branch,
 			       r.current_year_semester, r.preferred_language, r.category_id, r.subcategory_id,
 			       r.learning_description, r.preferred_learning_mode,
+			       r.learning_areas_json,
 			       r.job_preparation_interests_json, r.sports_activities_json,
 			       r.preferred_days_json, r.preferred_session, r.start_time, r.end_time, r.learning_mode
 			FROM student_profiles p
@@ -43,12 +45,12 @@ public class D1StudentProfileRepository implements StudentProfileRepository {
 			    full_name, email, phone_number, alternate_phone_number, address, profile_for,
 			    guardian_name, guardian_phone_number, education_category, education_level,
 			    class_grade, degree, branch, current_year_semester, preferred_language,
-			    category_id, subcategory_id, learning_description, preferred_learning_mode,
+			    category_id, subcategory_id, learning_description, preferred_learning_mode, learning_areas_json,
 			    job_preparation_interests_json, sports_activities_json, preferred_days_json,
 			    preferred_session, start_time, end_time, learning_mode
 			)
-			SELECT ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-			       ?, ?, ?, ?, ?, ?, ?
+			SELECT ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+			       ?, ?, ?, ?, ?, ?, ?, ?
 			WHERE EXISTS (
 			    SELECT 1 FROM student_profiles
 			    WHERE id = ? AND user_id = ? AND current_revision_id = ? AND version = ?
@@ -57,10 +59,15 @@ public class D1StudentProfileRepository implements StudentProfileRepository {
 
 	private final CloudflareD1Client d1Client;
 	private final ObjectMapper objectMapper;
+	private final CatalogRepository catalogRepository;
 
-	public D1StudentProfileRepository(CloudflareD1Client d1Client, ObjectMapper objectMapper) {
+	public D1StudentProfileRepository(
+			CloudflareD1Client d1Client,
+			ObjectMapper objectMapper,
+			CatalogRepository catalogRepository) {
 		this.d1Client = d1Client;
 		this.objectMapper = objectMapper;
+		this.catalogRepository = catalogRepository;
 	}
 
 	@Override
@@ -162,6 +169,13 @@ public class D1StudentProfileRepository implements StudentProfileRepository {
 		StudentProfileRequest.EducationDetails education = request.educationDetails();
 		StudentProfileRequest.LearningNeeds learning = request.learningNeeds();
 		StudentProfileRequest.Availability availability = request.availability();
+		List<StudentProfileRequest.LearningArea> learningAreas = learning.areas();
+		if (learningAreas == null || learningAreas.isEmpty()) {
+			learningAreas = List.of(new StudentProfileRequest.LearningArea(
+					learning.categoryId(), List.of(learning.subcategoryId())));
+		}
+		StudentProfileRequest.LearningArea firstArea = learningAreas.get(0);
+		String firstSubcategoryId = firstArea.subcategoryIds().get(0);
 
 		List<Object> params = new ArrayList<>(Arrays.asList(
 				revisionId,
@@ -182,10 +196,11 @@ public class D1StudentProfileRepository implements StudentProfileRepository {
 				blankToNull(education.branch()),
 				blankToNull(education.currentYearSemester()),
 				education.preferredLanguage().trim(),
-				learning.categoryId().trim(),
-				learning.subcategoryId().trim(),
+				firstArea.categoryId().trim(),
+				firstSubcategoryId.trim(),
 				learning.description().trim(),
 				learning.preferredLearningMode().trim(),
+				writeLearningAreasJson(learningAreas),
 				writeJson(learning.jobPreparationInterests()),
 				writeJson(learning.sportsAndActivities()),
 				writeJson(availability.preferredDays()),
@@ -201,6 +216,15 @@ public class D1StudentProfileRepository implements StudentProfileRepository {
 	}
 
 	private StudentProfileResponse toResponse(JsonNode row) {
+		List<StudentProfileRequest.LearningArea> learningAreas = readLearningAreas(row);
+		List<StudentProfileRequest.LearningArea> enrichedLearningAreas = learningAreas.stream()
+				.map(this::enrichLearningArea)
+				.toList();
+		StudentProfileRequest.LearningArea firstArea = enrichedLearningAreas.isEmpty()
+				? null
+				: enrichedLearningAreas.get(0);
+		String categoryName = firstArea == null ? null : firstArea.categoryName();
+		String subcategoryName = firstArea == null ? null : firstArea.subcategoryName();
 		return new StudentProfileResponse(
 				text(row, "profile_id"),
 				text(row, "profile_status"),
@@ -229,7 +253,10 @@ public class D1StudentProfileRepository implements StudentProfileRepository {
 						text(row, "learning_description"),
 						text(row, "preferred_learning_mode"),
 						readJsonList(text(row, "job_preparation_interests_json")),
-						readJsonList(text(row, "sports_activities_json"))),
+						readJsonList(text(row, "sports_activities_json")),
+						enrichedLearningAreas,
+						categoryName,
+						subcategoryName),
 				new Availability(
 						readJsonList(text(row, "preferred_days_json")),
 						text(row, "preferred_session"),
@@ -243,6 +270,53 @@ public class D1StudentProfileRepository implements StudentProfileRepository {
 			return objectMapper.writeValueAsString(value == null ? List.of() : value);
 		} catch (RuntimeException exception) {
 			throw new IllegalStateException("Could not encode student profile list data.", exception);
+		}
+	}
+
+	private String writeLearningAreasJson(List<StudentProfileRequest.LearningArea> areas) {
+		try {
+			return objectMapper.writeValueAsString(areas);
+		} catch (RuntimeException exception) {
+			throw new IllegalStateException("Could not encode student profile learning areas.", exception);
+		}
+	}
+
+	private StudentProfileRequest.LearningArea enrichLearningArea(
+			StudentProfileRequest.LearningArea area) {
+		String categoryName = catalogRepository.findCategoryById(area.categoryId())
+				.map(category -> category.name())
+				.orElse(null);
+		List<String> subcategoryNames = area.subcategoryIds().stream()
+				.map(id -> catalogRepository.findSubcategoryById(id)
+						.map(subcategory -> subcategory.name())
+						.orElse(null))
+				.toList();
+		String subcategoryName = subcategoryNames.isEmpty() ? null : subcategoryNames.get(0);
+		if (subcategoryName != null && subcategoryName.isBlank()) {
+			subcategoryName = null;
+		}
+		return new StudentProfileRequest.LearningArea(
+				area.categoryId(),
+				area.subcategoryIds(),
+				categoryName,
+				subcategoryName,
+				subcategoryNames);
+	}
+
+	private List<StudentProfileRequest.LearningArea> readLearningAreas(JsonNode row) {
+		String value = nullableText(row, "learning_areas_json");
+		if (value == null || value.isBlank()) {
+			String categoryId = text(row, "category_id");
+			String subcategoryId = text(row, "subcategory_id");
+			return List.of(new StudentProfileRequest.LearningArea(
+					categoryId, List.of(subcategoryId)));
+		}
+		try {
+			return List.copyOf(objectMapper.readValue(value,
+					objectMapper.getTypeFactory().constructCollectionType(
+							List.class, StudentProfileRequest.LearningArea.class)));
+		} catch (RuntimeException exception) {
+			throw new IllegalStateException("Could not read stored student profile learning areas.", exception);
 		}
 	}
 
