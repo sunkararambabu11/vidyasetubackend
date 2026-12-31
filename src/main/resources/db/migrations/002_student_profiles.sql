@@ -38,8 +38,6 @@ CREATE TABLE IF NOT EXISTS student_profile_revisions (
     preferred_language TEXT NOT NULL,
     category_id TEXT NOT NULL,
     subcategory_id TEXT NOT NULL,
-    learning_areas_json TEXT NOT NULL DEFAULT '[]'
-        CHECK (json_valid(learning_areas_json)),
     learning_description TEXT NOT NULL,
     preferred_learning_mode TEXT NOT NULL,
     job_preparation_interests_json TEXT NOT NULL DEFAULT '[]'

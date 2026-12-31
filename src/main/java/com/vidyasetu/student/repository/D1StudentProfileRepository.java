@@ -10,6 +10,7 @@ import org.springframework.stereotype.Repository;
 
 import com.vidyasetu.cloudflare.CloudflareD1Client;
 import com.vidyasetu.cloudflare.D1BatchStatement;
+import com.vidyasetu.cloudflare.D1ApiException;
 import com.vidyasetu.catalog.repository.CatalogRepository;
 import com.vidyasetu.student.dto.StudentProfileRequest;
 import com.vidyasetu.student.dto.StudentProfileResponse;
@@ -20,6 +21,7 @@ import com.vidyasetu.student.dto.StudentProfileResponse.PersonalDetails;
 
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import org.springframework.web.client.RestClientException;
 
 @Repository
 public class D1StudentProfileRepository implements StudentProfileRepository {
@@ -31,6 +33,21 @@ public class D1StudentProfileRepository implements StudentProfileRepository {
 			       r.current_year_semester, r.preferred_language, r.category_id, r.subcategory_id,
 			       r.learning_description, r.preferred_learning_mode,
 			       r.learning_areas_json,
+			       r.job_preparation_interests_json, r.sports_activities_json,
+			       r.preferred_days_json, r.preferred_session, r.start_time, r.end_time, r.learning_mode
+			FROM student_profiles p
+			JOIN student_profile_revisions r ON r.id = p.current_revision_id
+			WHERE p.user_id = ?
+			LIMIT 1
+			""";
+
+	private static final String LEGACY_PROFILE_SELECT = """
+			SELECT p.id AS profile_id, p.profile_status, p.version, p.rejection_reason,
+			       r.full_name, r.email, r.phone_number, r.alternate_phone_number, r.address,
+			       r.profile_for, r.guardian_name, r.guardian_phone_number,
+			       r.education_category, r.education_level, r.class_grade, r.degree, r.branch,
+			       r.current_year_semester, r.preferred_language, r.category_id, r.subcategory_id,
+			       r.learning_description, r.preferred_learning_mode,
 			       r.job_preparation_interests_json, r.sports_activities_json,
 			       r.preferred_days_json, r.preferred_session, r.start_time, r.end_time, r.learning_mode
 			FROM student_profiles p
@@ -57,6 +74,24 @@ public class D1StudentProfileRepository implements StudentProfileRepository {
 			)
 			""";
 
+	private static final String LEGACY_INSERT_REVISION = """
+			INSERT INTO student_profile_revisions (
+			    id, profile_id, revision_number, profile_status,
+			    full_name, email, phone_number, alternate_phone_number, address, profile_for,
+			    guardian_name, guardian_phone_number, education_category, education_level,
+			    class_grade, degree, branch, current_year_semester, preferred_language,
+			    category_id, subcategory_id, learning_description, preferred_learning_mode,
+			    job_preparation_interests_json, sports_activities_json, preferred_days_json,
+			    preferred_session, start_time, end_time, learning_mode
+			)
+			SELECT ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+			       ?, ?, ?, ?, ?, ?, ?
+			WHERE EXISTS (
+			    SELECT 1 FROM student_profiles
+			    WHERE id = ? AND user_id = ? AND current_revision_id = ? AND version = ?
+			)
+			""";
+
 	private final CloudflareD1Client d1Client;
 	private final ObjectMapper objectMapper;
 	private final CatalogRepository catalogRepository;
@@ -72,9 +107,16 @@ public class D1StudentProfileRepository implements StudentProfileRepository {
 
 	@Override
 	public Optional<StudentProfileResponse> findByUserId(String userId) {
-		return d1Client.queryRows(PROFILE_SELECT, List.of(userId)).stream()
-				.findFirst()
-				.map(this::toResponse);
+		try {
+			return d1Client.queryRows(PROFILE_SELECT, List.of(userId)).stream()
+					.findFirst()
+					.map(this::toResponse);
+		} catch (D1ApiException | RestClientException exception) {
+			// Supports databases that have not yet applied the learning_areas_json migration.
+			return d1Client.queryRows(LEGACY_PROFILE_SELECT, List.of(userId)).stream()
+					.findFirst()
+					.map(this::toResponse);
+		}
 	}
 
 	@Override
@@ -98,9 +140,24 @@ public class D1StudentProfileRepository implements StudentProfileRepository {
 				new D1BatchStatement(
 						insertRevisionSql(),
 						revisionParameters(profileId, revisionId, 1, request, profileId, userId, revisionId, 1)));
-		List<JsonNode> results = d1Client.batch(statements);
-		return d1Client.batchChanges(results.get(0)) == 1
-				&& d1Client.batchChanges(results.get(1)) == 1;
+		try {
+			List<JsonNode> results = d1Client.batch(statements);
+			return d1Client.batchChanges(results.get(0)) == 1
+					&& d1Client.batchChanges(results.get(1)) == 1;
+		} catch (D1ApiException | RestClientException exception) {
+			List<D1BatchStatement> legacyStatements = List.of(
+					new D1BatchStatement(
+							"INSERT INTO student_profiles (id, user_id, current_revision_id, profile_status, version)"
+									+ " VALUES (?, ?, ?, 'DRAFT', 1) ON CONFLICT(user_id) DO NOTHING",
+							List.of(profileId, userId, revisionId)),
+					new D1BatchStatement(
+							LEGACY_INSERT_REVISION,
+							legacyRevisionParameters(profileId, revisionId, 1, request,
+									profileId, userId, revisionId, 1)));
+			List<JsonNode> legacyResults = d1Client.batch(legacyStatements);
+			return d1Client.batchChanges(legacyResults.get(0)) == 1
+					&& d1Client.batchChanges(legacyResults.get(1)) == 1;
+		}
 	}
 
 	@Override
@@ -126,9 +183,27 @@ public class D1StudentProfileRepository implements StudentProfileRepository {
 						insertRevisionSql(),
 						revisionParameters(profileId, revisionId, nextVersion, request,
 								profileId, userId, revisionId, nextVersion)));
-		List<JsonNode> results = d1Client.batch(statements);
-		return d1Client.batchChanges(results.get(0)) == 1
-				&& d1Client.batchChanges(results.get(1)) == 1;
+		try {
+			List<JsonNode> results = d1Client.batch(statements);
+			return d1Client.batchChanges(results.get(0)) == 1
+					&& d1Client.batchChanges(results.get(1)) == 1;
+		} catch (D1ApiException | RestClientException exception) {
+			List<D1BatchStatement> legacyStatements = List.of(
+					new D1BatchStatement(
+							"UPDATE student_profiles SET current_revision_id = ?, profile_status = 'DRAFT',"
+									+ " approved_revision_id = NULL, reviewed_by = NULL, reviewed_at = NULL,"
+									+ " rejection_reason = NULL,"
+									+ " version = version + 1, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now')"
+									+ " WHERE user_id = ? AND version = ?",
+							List.of(revisionId, userId, expectedVersion)),
+					new D1BatchStatement(
+							LEGACY_INSERT_REVISION,
+							legacyRevisionParameters(profileId, revisionId, nextVersion, request,
+									profileId, userId, revisionId, nextVersion)));
+			List<JsonNode> legacyResults = d1Client.batch(legacyStatements);
+			return d1Client.batchChanges(legacyResults.get(0)) == 1
+					&& d1Client.batchChanges(legacyResults.get(1)) == 1;
+		}
 	}
 
 	@Override
@@ -201,6 +276,64 @@ public class D1StudentProfileRepository implements StudentProfileRepository {
 				learning.description().trim(),
 				learning.preferredLearningMode().trim(),
 				writeLearningAreasJson(learningAreas),
+				writeJson(learning.jobPreparationInterests()),
+				writeJson(learning.sportsAndActivities()),
+				writeJson(availability.preferredDays()),
+				availability.preferredSession().trim(),
+				availability.startTime(),
+				availability.endTime(),
+				availability.learningMode().trim()));
+		params.add(guardedProfileId);
+		params.add(userId);
+		params.add(guardedRevisionId);
+		params.add(guardedVersion);
+		return params;
+	}
+
+	private List<Object> legacyRevisionParameters(
+			String profileId,
+			String revisionId,
+			int revisionNumber,
+			StudentProfileRequest request,
+			String guardedProfileId,
+			String userId,
+			String guardedRevisionId,
+			int guardedVersion) {
+		StudentProfileRequest.PersonalDetails personal = request.personalDetails();
+		StudentProfileRequest.EducationDetails education = request.educationDetails();
+		StudentProfileRequest.LearningNeeds learning = request.learningNeeds();
+		StudentProfileRequest.Availability availability = request.availability();
+		List<StudentProfileRequest.LearningArea> learningAreas = learning.areas();
+		if (learningAreas == null || learningAreas.isEmpty()) {
+			learningAreas = List.of(new StudentProfileRequest.LearningArea(
+					learning.categoryId(), List.of(learning.subcategoryId())));
+		}
+		StudentProfileRequest.LearningArea firstArea = learningAreas.get(0);
+		String firstSubcategoryId = firstArea.subcategoryIds().get(0);
+
+		List<Object> params = new ArrayList<>(Arrays.asList(
+				revisionId,
+				profileId,
+				revisionNumber,
+				personal.fullName().trim(),
+				personal.email().trim().toLowerCase(java.util.Locale.ROOT),
+				personal.phoneNumber().trim(),
+				blankToNull(personal.alternatePhoneNumber()),
+				personal.address().trim(),
+				personal.profileFor().name(),
+				blankToNull(personal.guardianName()),
+				blankToNull(personal.guardianPhoneNumber()),
+				education.educationCategory().trim(),
+				education.educationLevel().trim(),
+				blankToNull(education.classGrade()),
+				blankToNull(education.degree()),
+				blankToNull(education.branch()),
+				blankToNull(education.currentYearSemester()),
+				education.preferredLanguage().trim(),
+				firstArea.categoryId().trim(),
+				firstSubcategoryId.trim(),
+				learning.description().trim(),
+				learning.preferredLearningMode().trim(),
 				writeJson(learning.jobPreparationInterests()),
 				writeJson(learning.sportsAndActivities()),
 				writeJson(availability.preferredDays()),
