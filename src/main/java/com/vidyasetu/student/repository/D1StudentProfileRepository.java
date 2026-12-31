@@ -445,9 +445,16 @@ public class D1StudentProfileRepository implements StudentProfileRepository {
 					categoryId, List.of(subcategoryId)));
 		}
 		try {
-			return List.copyOf(objectMapper.readValue(value,
+			List<StudentProfileRequest.LearningArea> areas = objectMapper.readValue(value,
 					objectMapper.getTypeFactory().constructCollectionType(
-							List.class, StudentProfileRequest.LearningArea.class)));
+							List.class, StudentProfileRequest.LearningArea.class));
+			if (areas == null || areas.isEmpty()) {
+				String categoryId = text(row, "category_id");
+				String subcategoryId = text(row, "subcategory_id");
+				return List.of(new StudentProfileRequest.LearningArea(
+						categoryId, List.of(subcategoryId)));
+			}
+			return List.copyOf(areas);
 		} catch (RuntimeException exception) {
 			throw new IllegalStateException("Could not read stored student profile learning areas.", exception);
 		}
