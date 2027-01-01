@@ -1,5 +1,22 @@
 # Vidya Setu backend
 
+## JWT signing
+
+Access and refresh tokens are signed using HS512. Set `JWT_SECRET` to a
+Base64-encoded cryptographically random key of at least 64 bytes in the Render
+service environment before deploying. For PowerShell:
+
+```powershell
+$rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+$bytes = New-Object byte[] 64
+$rng.GetBytes($bytes)
+[Convert]::ToBase64String($bytes)
+```
+
+Changing the secret invalidates existing access and refresh tokens, requiring
+users to sign in again. Verification remains compatible with previously signed
+tokens when the existing secret is retained. Never share or commit the secret.
+
 ## Password recovery
 
 - `POST /api/v1/auth/forgot-password` accepts `{"email":"user@example.com"}`.
