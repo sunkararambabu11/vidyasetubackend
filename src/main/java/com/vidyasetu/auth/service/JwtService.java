@@ -38,7 +38,7 @@ public class JwtService {
 				.claim("session_version", user.sessionVersion())
 				.issuedAt(Date.from(issuedAt))
 				.expiration(Date.from(issuedAt.plusSeconds(expirationSeconds)))
-				.signWith(signingKey())
+				.signWith(signingKey(), Jwts.SIG.HS512)
 				.compact();
 	}
 
@@ -50,7 +50,7 @@ public class JwtService {
 				.claim("session_version", user.sessionVersion())
 				.issuedAt(Date.from(issuedAt))
 				.expiration(Date.from(issuedAt.plusSeconds(refreshExpirationSeconds)))
-				.signWith(signingKey())
+				.signWith(signingKey(), Jwts.SIG.HS512)
 				.compact();
 	}
 
@@ -82,7 +82,7 @@ public class JwtService {
 
 	private SecretKey signingKey() {
 		if (encodedSecret.isBlank()) {
-			throw new IllegalStateException("Set JWT_SECRET to a base64-encoded key of at least 32 bytes.");
+			throw new IllegalStateException("Set JWT_SECRET to a base64-encoded key of at least 64 bytes.");
 		}
 		byte[] keyBytes;
 		try {
@@ -90,8 +90,8 @@ public class JwtService {
 		} catch (RuntimeException exception) {
 			throw new IllegalStateException("JWT_SECRET must be valid base64.", exception);
 		}
-		if (keyBytes.length < 32) {
-			throw new IllegalStateException("JWT_SECRET must decode to at least 32 bytes.");
+		if (keyBytes.length < 64) {
+			throw new IllegalStateException("JWT_SECRET must decode to at least 64 bytes.");
 		}
 		return Keys.hmacShaKeyFor(keyBytes);
 	}

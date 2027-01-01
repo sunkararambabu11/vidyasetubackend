@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.util.Base64;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -23,7 +24,7 @@ import io.jsonwebtoken.Claims;
 import jakarta.servlet.FilterChain;
 
 class JwtAuthenticationFilterTests {
-	private static final String JWT_SECRET = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+	private static final String JWT_SECRET = Base64.getEncoder().encodeToString(new byte[64]);
 	private final JwtService jwtService = new JwtService(JWT_SECRET, 3600, 2592000);
 	private final UserRepository users = mock(UserRepository.class);
 	private final JwtAuthenticationFilter filter = new JwtAuthenticationFilter(jwtService, users);

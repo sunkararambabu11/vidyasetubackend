@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
@@ -35,7 +36,7 @@ import com.vidyasetu.auth.service.AuthExceptions.InvalidRefreshTokenException;
 import com.vidyasetu.auth.service.AuthExceptions.InvalidRegistrationException;
 
 class AuthServiceTests {
-	private static final String JWT_SECRET = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=";
+	private static final String JWT_SECRET = Base64.getEncoder().encodeToString(new byte[64]);
 	private final InMemoryUserRepository repository = new InMemoryUserRepository();
 	private final InMemoryRefreshTokenRevocationRepository revocations =
 			new InMemoryRefreshTokenRevocationRepository();
